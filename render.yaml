@@ -1,0 +1,37 @@
+# Render Blueprint: spletna storitev (Node) + brezplačna baza PostgreSQL.
+# Na render.com: New → Blueprint → izberi ta repozitorij. Ob prvi objavi vpiši ADMIN_EMAIL in ADMIN_GESLO.
+services:
+  - type: web
+    name: studentski-servis-mb
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start          # migracije, vzorčni podatki če je baza prazna, račun skrbnika, strežnik
+    healthCheckPath: /api/stanje
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ssmb-baza
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: EMSO_KEY
+        generateValue: true
+      - key: DEMO_ZASCITA            # testnih računov ni mogoče izbrisati ali jim spremeniti gesla
+        value: "1"
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_GESLO
+        sync: false
+
+databases:
+  - name: ssmb-baza
+    plan: free
+    region: frankfurt
+    databaseName: ssmb
+    user: ssmb
