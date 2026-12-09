@@ -5,7 +5,7 @@
   "main": "server/index.js",
   "scripts": {
     "dev": "nodemon --watch server server/index.js",
-    "start": "knex migrate:latest --knexfile server/knexfile.js && node server/index.js",
+    "start": "node server/pripravi.js && node server/index.js",
     "migrate": "knex migrate:latest --knexfile server/knexfile.js",
     "seed": "knex seed:run --knexfile server/knexfile.js",
     "test": "vitest run",

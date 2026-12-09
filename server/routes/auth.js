@@ -6,6 +6,7 @@ const db = require("../db");
 const { prijavi, odjavi } = require("../auth");
 const { poslji } = require("../posta");
 const { vUporabnika } = require("../oblika");
+const { zasciten } = require("../demo");
 
 const sha = s => crypto.createHash("sha256").update(s).digest("hex");
 const str = (v, max = 200) => String(v ?? "").trim().slice(0, max);
@@ -62,10 +63,11 @@ router.post("/pozabljeno", async (req, res) => {
   if (u) {
     const zeton = crypto.randomBytes(32).toString("hex");
     await db("uporabniki").where("id", u.id).update({ ponastavitev_hash: sha(zeton), ponastavitev_do: Date.now() + 30 * 60e3 });
-    const povezava = `${process.env.BASE_URL || ""}/pozabljeno-geslo.html?zeton=${zeton}`;
+    const povezava = `${process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL || ""}/pozabljeno-geslo.html?zeton=${zeton}`;
     await poslji(u.email, "Ponastavitev gesla", `Novo geslo nastavite na: ${povezava}\nPovezava velja 30 minut.`);
     // Samo za predstavitev brez e-pošte (izrecno vklopljeno z DEMO_RESET_LINK=1): povezavo vrne kar v odgovoru.
-    if (process.env.DEMO_RESET_LINK === "1") odgovor.demoPovezava = povezava;
+    // Nikoli za skrbnika in ne za zaščitene testne račune, sicer bi lahko kdor koli prevzel račun.
+    if (process.env.DEMO_RESET_LINK === "1" && u.vloga !== "skrbnik" && !zasciten(u)) odgovor.demoPovezava = povezava;
   }
   res.json(odgovor);
 });

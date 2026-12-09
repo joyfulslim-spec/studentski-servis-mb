@@ -8,6 +8,7 @@ const { vDelo, vPrijavo, vUporabnika, vNovico, lastnik } = require("../oblika");
 const { polneNapotnice } = require("../ure");
 const { zadnjaZahteva } = require("./status");
 const { seznam: priljubljena } = require("./priljubljena");
+const { zasciten, SPOROCILO } = require("../demo");
 
 // Oglasi, novice ter prijave in napotnice, ki jih sme videti ta uporabnik
 async function stanje(user) {
@@ -46,6 +47,7 @@ router.patch("/me", zahteva(), async (req, res) => {
   const u = await db("uporabniki").where("id", req.user.id).first();
   const sprememba = { updated_at: db.fn.now() };
   if (b.novoGeslo) {
+    if (zasciten(u)) return res.status(403).json({ napaka: SPOROCILO });
     if (!(await bcrypt.compare(String(b.staroGeslo || ""), u.geslo_hash))) return res.status(400).json({ napaka: "Trenutno geslo ni pravilno." });
     if (String(b.novoGeslo).length < 8) return res.status(400).json({ napaka: "Geslo mora imeti vsaj 8 znakov." });
     sprememba.geslo_hash = await bcrypt.hash(b.novoGeslo, 12);
@@ -78,6 +80,7 @@ router.get("/me/izvoz", zahteva(), async (req, res) => {
 
 // Izbris računa (GDPR, člen 17). ON DELETE CASCADE pobriše prijave, napotnice, statuse in oglase.
 router.delete("/me", zahteva(), async (req, res) => {
+  if (zasciten(await db("uporabniki").where("id", req.user.id).first())) return res.status(403).json({ napaka: SPOROCILO });
   await db("uporabniki").where("id", req.user.id).del();
   odjavi(res);
   res.status(204).end();

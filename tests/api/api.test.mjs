@@ -239,6 +239,15 @@ describe("pravice po GDPR (FZ-20)", () => {
     expect(r.body.profil.geslo_hash).toBeUndefined();
     expect(r.body.prijave.length).toBeGreaterThan(0);
   });
+  it("v javni predstavitvi testnega računa ni mogoče izbrisati in mu spremeniti gesla", async () => {
+    process.env.DEMO_ZASCITA = "1";
+    try {
+      await student.delete("/api/me").expect(403);
+      await student.patch("/api/me").send({ staroGeslo: STUDENT.geslo, novoGeslo: "Drugo12345" }).expect(403);
+      const r = await request(app).post("/api/auth/pozabljeno").send({ email: SKRBNIK.email }).expect(200);
+      expect(r.body.demoPovezava).toBeUndefined();   // povezave za ponastavitev skrbnika nikoli ne vrne
+    } finally { delete process.env.DEMO_ZASCITA; }
+  });
   it("izbris računa pobriše tudi prijave in napotnice", async () => {
     const u = await db("uporabniki").where("email", STUDENT.email).first();
     await student.delete("/api/me").expect(204);

@@ -1,6 +1,7 @@
 /* Šifriranje EMŠO (AES-256-GCM, ključ EMSO_KEY) in preverjanje kontrolne števke. */
 const crypto = require("node:crypto");
-const kljuc = () => Buffer.from(process.env.EMSO_KEY, "hex");
+// 64 šestnajstiških znakov = ključ sam; drugačno besedilo (npr. ključ, ki ga ustvari Render) se zgosti v 32 bajtov
+const kljuc = () => { const k = String(process.env.EMSO_KEY); return /^[0-9a-f]{64}$/i.test(k) ? Buffer.from(k, "hex") : crypto.createHash("sha256").update(k).digest(); };
 
 exports.sifriraj = txt => {
   const iv = crypto.randomBytes(12);
