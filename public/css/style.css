@@ -586,4 +586,4 @@ input, select, textarea { transition: border-color .2s, box-shadow .2s; }
 .adm-row:first-of-type { border-top: 0; }
 .adm-row .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .adm-row .razlog { min-width: 220px; }
-.lang-btn { min-width: 44px; font-weight: 800; letter-spacing: .04em; }
+.lang-btn { display: inline-flex; align-items: center; justify-content: center; width: 46px; height: 46px; border-radius: 10px; border: 1px solid var(--line); background: var(--white); color: var(--navy); cursor: pointer; font: 800 .95rem/1 var(--font-head); letter-spacing: .04em; }

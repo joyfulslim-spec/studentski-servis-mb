@@ -154,6 +154,9 @@
       ${SIMPLE.map(x => `<a class="nav-link ${x[0] === here ? "active" : ""}" href="${x[0]}">${x[1]}</a>`).join("")}
     </nav>
     <div class="header-actions">
+      ${I18N.lang === "en"
+        ? `<button class="lang-btn" type="button" data-lang="sl" lang="sl" aria-label="Preklopi v slovenščino" title="Slovenščina" data-no-i18n>SL</button>`
+        : `<button class="lang-btn" type="button" data-lang="en" lang="en" aria-label="Switch to English" title="English" data-no-i18n>EN</button>`}
       <button class="theme-toggle" type="button" aria-pressed="false" aria-label="Vklopi temni način">
         <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
         <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
@@ -238,6 +241,9 @@
     document.addEventListener("keydown", e => { if (e.key === "Escape") { if (drawer.classList.contains("open")) setDrawer(false); $$(".nav-item.open").forEach(i => i.classList.remove("open")); } });
 
     $$("[data-cookie]").forEach(b => b.addEventListener("click", () => { state.piskotki = b.dataset.cookie; try { localStorage.setItem(PISKOTKI, b.dataset.cookie); } catch (e) {} $(".cookie").remove(); }));
+
+    // FZ-19: jezik (izbira se zapomni, stran se ponovno naloži)
+    $(".lang-btn").addEventListener("click", e => I18N.nastavi(e.currentTarget.dataset.lang));
 
     const tt = $(".theme-toggle");
     tt.addEventListener("click", () => {
@@ -479,14 +485,15 @@
     const kat = $("#hKat"); kat.innerHTML += SS.KATEGORIJE.map(r => `<option>${r}</option>`).join("");
 
     // Iskalno polje »tipka« primere, dokler ga uporabnik ne izbere
-    const q = $("#hQ"), examples = ["strežba", "programer", "inventura", "inštrukcije", "dostava s kolesom"];
+    const q = $("#hQ"), examples = I18N.lang === "en" ? ["catering", "programmer", "stocktaking", "tutoring", "bike delivery"]
+      : ["strežba", "programer", "inventura", "inštrukcije", "dostava s kolesom"];
     if (!reduceMotion) {
       let w = 0, c = 0, del = false, timer;
       const tick = () => {
         if (document.activeElement === q || q.value) { q.placeholder = "npr. strežba, programer, inventura"; timer = setTimeout(tick, 1200); return; }
         const word = examples[w];
         c += del ? -1 : 1;
-        q.placeholder = "npr. " + word.slice(0, c) + (c % 2 ? "|" : "");
+        q.placeholder = I18N.t("npr.") + " " + word.slice(0, c) + (c % 2 ? "|" : "");
         let wait = del ? 45 : 90;
         if (!del && c === word.length) { del = true; wait = 1400; }
         else if (del && c === 0) { del = false; w = (w + 1) % examples.length; wait = 300; }
