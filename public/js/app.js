@@ -6,6 +6,8 @@
   "use strict";
   const SS = window.SS;
   document.documentElement.classList.add("js");
+  // Pisave se naložijo brez blokiranja izrisa (prej z onload v HTML, ki ga varnostna politika CSP ne dovoli)
+  document.querySelectorAll('link[rel="preload"][as="style"]').forEach(l => { l.rel = "stylesheet"; });
 
   /* Temni način: izbira uporabnika (shranjena) ali nastavitev brskalnika. Nastavi se pred izrisom, da stran ne utripne. */
   const THEME_KEY = "ssmb-tema";
@@ -37,39 +39,30 @@
     setTimeout(() => t.remove(), 2800);
   }
 
-  /* ---------- »Baza« v brskalniku ----------
-     Prototip nima strežnika, zato so računi, oglasi, prijave in napotnice shranjeni v localStorage.
-     Podatki veljajo na napravi in v brskalniku, kjer so bili vpisani. V pravi aplikaciji bi te
-     funkcije klicale API (/api/prijava, /api/dela, /api/napotnica – glej dokumentacijo, pogl. 7.3). */
-  const KEY = "ssmb-prototip-v2";
-
-  // Zgoščevanje gesla (cyrb53). V pravi aplikaciji: bcrypt/argon2 na strežniku.
-  function hash(str) {
-    let h1 = 0xdeadbeef ^ 7, h2 = 0x41c6ce57 ^ 7;
-    for (let i = 0, ch; i < str.length; i++) { ch = str.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
-    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+  /* ---------- Podatki s strežnika (različica 2) ----------
+     Računi, oglasi, prijave in napotnice so na strežniku (REST API v js/api.js, dokumentacija 7.3).
+     Ob nalaganju strani jih naloži /api/stanje. Prijavljeni uporabnik je shranjen še v sessionStorage,
+     da se glava z imenom izriše takoj, brez premikanja vsebine (Lighthouse CLS). */
+  const CACHE = "ssmb-jaz", PISKOTKI = "ssmb-piskotki";
+  const state = { piskotki: null, session: null, users: [], jobs: [], applications: [], referrals: [] };
+  function apply(s) {
+    state.users = s.jaz ? [s.jaz] : []; state.session = s.jaz ? s.jaz.id : null;
+    if (s.dela) { state.jobs = s.dela; state.applications = s.prijave || []; state.referrals = s.napotnice || []; }
   }
-  const salted = (email, pass) => hash(email.toLowerCase() + "|" + pass);
-
-  function seed() {
-    return {
-      piskotki: null, session: null,
-      users: SS.DEMO_ACCOUNTS.map(a => { const { geslo, ...u } = a; return { ...u, geslo: salted(a.email, geslo) }; }),
-      jobs: [], applications: SS.DEMO_APPLICATIONS.map(a => ({ ...a })), referrals: [],
-    };
+  try { const c = JSON.parse(sessionStorage.getItem(CACHE) || "null"); if (c) apply({ jaz: c }); } catch (e) {}
+  try { state.piskotki = localStorage.getItem(PISKOTKI); } catch (e) {}
+  SS.JOBS = [];   // vzorčni oglasi so zdaj v bazi in pridejo z /api/stanje
+  async function reload() {
+    const s = await API.stanje(); apply(s);
+    try { s.jaz ? sessionStorage.setItem(CACHE, JSON.stringify(s.jaz)) : sessionStorage.removeItem(CACHE); } catch (e) {}
   }
-  function load() {
-    try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s && s.users) return s; } catch (e) {}
-    return seed();
+  async function logout() { try { await API.odjava(); } catch (e) {} try { sessionStorage.removeItem(CACHE); } catch (e) {} location.href = "index.html"; }
+  // med čakanjem na strežnik gumb onemogoči, da obrazca ni mogoče oddati dvakrat
+  async function busy(btn, fn) {
+    if (btn) btn.disabled = true;
+    try { return await fn(); } catch (e) { toast(e.message); return null; } finally { if (btn) btn.disabled = false; }
   }
-  let state = load();
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* zasebni način – podatki veljajo do osvežitve */ } }
-  save();
-  SS.reset = () => { try { localStorage.removeItem(KEY); } catch (e) {} location.href = "index.html"; };
 
-  const uid = p => p + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const me = () => state.users.find(u => u.id === state.session) || null;
   const isStudent = () => (me() || {}).tip === "student";
   const isCompany = () => (me() || {}).tip === "podjetje";
@@ -79,7 +72,6 @@
   const companyJobs = c => state.jobs.concat(SS.JOBS).filter(j => j.ownerId === c.id || j.podjetje === c.naziv);
   const myApplication = jobId => { const u = me(); return u && state.applications.find(a => a.jobId === jobId && a.studentId === u.id); };
   const fullName = u => u.tip === "podjetje" ? u.naziv : `${u.ime} ${u.priimek || ""}`.trim();
-  const login = u => { state.session = u.id; save(); };
   const nextUrl = fallback => { const n = params.get("next"); return n && /^[a-z0-9-]+\.html(\?[\w=&%.-]*)?$/i.test(n) ? n : fallback; };
   const here_q = () => encodeURIComponent((location.pathname.split("/").pop() || "index.html") + location.search);
 
@@ -195,8 +187,8 @@
       <div><h2 class="footer-title">Servis</h2><ul><li><a href="o-nas.html">O podjetju</a></li><li><a href="poslovalnice.html">Poslovalnice</a></li><li><a href="novice.html">Novice</a></li><li><a href="kontakti.html">Kontakt</a></li></ul></div>
     </div>
     <div class="footer-bottom">
-      <p class="proto-note">Študentski projekt – prototip prenove spletne strani (avtor: Timi Svenšek). To ni uradna stran Študentskega servisa Maribor; podatki o delih, osebah in urnikih so izmišljeni.</p>
-      <p>Logotip: Študentski servis Maribor. Fotografije: <a href="https://unsplash.com" target="_blank" rel="noopener">Unsplash</a> (brezplačna licenca). <button class="link-btn" style="color:#e3ecf6" data-reset>Ponastavi prototip</button></p>
+      <p class="proto-note">Študentski projekt – prenova spletne strani, različica 2 (avtor: Timi Svenšek). To ni uradna stran Študentskega servisa Maribor; podatki o delih, osebah in urnikih so izmišljeni.</p>
+      <p>Logotip: Študentski servis Maribor. Fotografije: <a href="https://unsplash.com" target="_blank" rel="noopener">Unsplash</a> (brezplačna licenca).</p>
     </div>
   </div>
 </footer>`;
@@ -241,7 +233,7 @@
     $("[data-close]", drawer).addEventListener("click", () => setDrawer(false));
     document.addEventListener("keydown", e => { if (e.key === "Escape") { if (drawer.classList.contains("open")) setDrawer(false); $$(".nav-item.open").forEach(i => i.classList.remove("open")); } });
 
-    $$("[data-cookie]").forEach(b => b.addEventListener("click", () => { state.piskotki = b.dataset.cookie; save(); $(".cookie").remove(); }));
+    $$("[data-cookie]").forEach(b => b.addEventListener("click", () => { state.piskotki = b.dataset.cookie; try { localStorage.setItem(PISKOTKI, b.dataset.cookie); } catch (e) {} $(".cookie").remove(); }));
 
     const tt = $(".theme-toggle");
     tt.addEventListener("click", () => {
@@ -254,7 +246,6 @@
 
   function mountBottom() {
     document.body.insertAdjacentHTML("beforeend", footerHTML() + bottomBarHTML());
-    $("[data-reset]").addEventListener("click", SS.reset);
 
     // Senca glave, trak napredka drsenja in gumb »na vrh«
     const header = $(".site-header");
@@ -552,7 +543,9 @@
   };
 
   PAGES.job = () => {
-    const j = jobById(params.get("id")) || SS.JOBS[0];
+    const cl = $("#calcLink"); if (cl) cl.href = "kalkulator.html" + location.search.replace("id=", "job=");
+    const j = jobById(params.get("id")) || allJobs()[0];
+    if (!j) return;
     document.title = `${j.naziv} – Prosta dela – Študentski servis Maribor`;
     $("#jTitle").textContent = j.naziv; $("#jCrumb").textContent = j.naziv;
     $("#jSub").textContent = `${j.podjetje} · ${j.kraj}`;
@@ -587,11 +580,14 @@
     const existing = myApplication(j.id);
     if (existing) { showApp(existing); return; }
     $("#apIme").value = fullName(u); $("#apEmail").value = u.email; $("#apTel").value = u.tel || "";
-    $("#applyForm").addEventListener("submit", e => {
+    $("#applyForm").addEventListener("submit", async e => {
       e.preventDefault();
       if (!validate(e.target)) return;
-      const a = { id: uid("a"), jobId: j.id, studentId: u.id, ime: $("#apIme").value.trim(), tel: $("#apTel").value.trim(), email: $("#apEmail").value.trim(), sporocilo: $("#apMsg").value.trim(), datum: today(), status: "Oddana" };
-      state.applications.unshift(a); save(); showApp(a); toast("Prijava je oddana.");
+      const a = await busy($("button[type=submit]", e.target), () => API.prijaviNaDelo({ delo_id: j.id, ime: $("#apIme").value.trim(),
+        tel: $("#apTel").value.replace(/\s/g, ""), email: $("#apEmail").value.trim(), sporocilo: $("#apMsg").value.trim(),
+        soglasje: $("#applyForm input[type=checkbox][required]").checked }));
+      if (!a) return;
+      state.applications.unshift(a); showApp(a); toast("Prijava je oddana."); refreshChrome();
     });
   };
 
@@ -603,16 +599,15 @@
     minor.addEventListener("change", () => { minorBox.hidden = !minor.checked; });
     wizard(form, {
       onStep: i => { if (i === 2) $("#joinSummary").innerHTML = `<dt>Ime</dt><dd>${esc($("#jnIme").value)} ${esc($("#jnPriimek").value)}</dd><dt>E-pošta</dt><dd>${esc($("#jnEmail").value)}</dd><dt>Šola</dt><dd>${esc($("#jnSola").value)}</dd><dt>Potrdilo</dt><dd>${esc(file())}</dd>${minor.checked ? `<dt>Soglasje staršev</dt><dd>${esc(consent())}</dd>` : ""}<dt>TRR</dt><dd>${esc($("#jnTrr").value)}</dd>`; },
-      onFinish: () => {
-        const email = $("#jnEmail").value.trim();
-        const u = { id: uid("u"), tip: "student", email, geslo: salted(email, $("#jnGeslo").value),
+      onFinish: async () => {
+        const u = await busy($("[data-next]", form), () => API.registracija({ vloga: "student",
+          email: $("#jnEmail").value.trim(), geslo: $("#jnGeslo").value,
           ime: $("#jnIme").value.trim(), priimek: $("#jnPriimek").value.trim(), tel: $("#jnTel").value.replace(/\s/g, ""),
-          naslov: $("#jnNaslov").value.trim(), sola: $("#jnSola").value.trim(), trr: $("#jnTrr").value.replace(/\s/g, ""),
-          clanska: "SS-" + (100000 + Math.floor(Math.random() * 899999)).toString().replace(/(\d{3})(\d{3})/, "$1 $2"),
-          mladoleten: minor.checked, status: { veljaven: true, do: "30. 9. 2027" }, zasluzki: [] };
-        state.users.push(u); login(u);
+          profil: { naslov: $("#jnNaslov").value.trim(), sola: $("#jnSola").value.trim(), trr: $("#jnTrr").value.replace(/\s/g, ""), mladoleten: minor.checked } }));
+        if (!u) return;
+        await reload();
         const next = nextUrl("");
-        $("#joinWrap").innerHTML = successHTML(`Dobrodošel med člani, ${esc(u.ime)}!`, `Tvoja članska številka je <b>${u.clanska}</b>. Status velja do 30. 9. 2027. Prijavljen si in se lahko prijaviš na dela.`,
+        $("#joinWrap").innerHTML = successHTML(`Dobrodošel med člani, ${esc(u.ime)}!`, `Tvoja članska številka je <b>${esc(u.clanska)}</b>. Status velja do ${esc(u.status.do)}. Prijavljen si in se lahko prijaviš na dela.`,
           next ? `<a class="btn btn-primary" href="${esc(next)}">Nadaljuj</a><a class="btn btn-outline" href="moj-racun.html">Moj račun</a>` : `<a class="btn btn-primary" href="prosta-dela.html">Poišči delo</a><a class="btn btn-outline" href="moj-racun.html">Moj račun</a>`);
         refreshChrome();
       }
@@ -630,13 +625,17 @@
       return;
     }
     $("#stIme").value = fullName(u); $("#stEmail").value = u.email; $("#stClan").value = u.clanska || "";
+    $$("input[name=leto]").forEach(r => r.addEventListener("change", () => { $("#stLeto").value = r.value; }));
     const form = $("#statusForm"); const file = dropzone($(".dropzone", form));
     wizard(form, {
       onStep: i => { if (i === 2) $("#stSummary").innerHTML = `<dt>Ime</dt><dd>${esc($("#stIme").value)}</dd><dt>Članska št.</dt><dd>${esc($("#stClan").value)}</dd><dt>Šola</dt><dd>${esc($("#stSola").value)}</dd><dt>Šolsko leto</dt><dd>${esc($("#stLeto").value)}</dd><dt>Potrdilo</dt><dd>${esc(file())}</dd>`; },
-      onFinish: () => {
-        const leto = $("#stLeto").value;
-        u.status = { veljaven: true, do: leto === "2027/28" ? "30. 9. 2028" : "30. 9. 2027" };
-        u.sola = $("#stSola").value; save();
+      onFinish: async () => {
+        const fd = new FormData();
+        fd.append("solsko_leto", $("#stLeto").value); fd.append("sola", $("#stSola").value.trim());
+        const f = $(".dropzone input[type=file]", form).files[0]; if (f) fd.append("potrdilo", f);
+        const nu = await busy($("[data-next]", form), () => API.podaljsajStatus(fd));
+        if (!nu) return;
+        Object.assign(u, nu);
         wrap.innerHTML = `<div class="card form-card">${successHTML("Status je podaljšan", `Status velja do <b>${u.status.do}</b>. Potrdilo smo poslali na ${esc($("#stEmail").value)}.`,
           next === "napotnica" ? `<a class="btn btn-primary" href="napotnica.html${params.get("job") ? "?job=" + encodeURIComponent(params.get("job")) : ""}">Nadaljuj z napotnico</a>` : `<a class="btn btn-primary" href="prosta-dela.html">Poišči delo</a><a class="btn btn-outline" href="index.html">Na začetno stran</a>`)}</div>`;
         toast("Status je podaljšan.");
@@ -664,10 +663,19 @@
     const jobLabel = () => sel.value === "drugo" ? `${$("#npPodjetje").value} – ${$("#npNaziv").value}` : (jobById(sel.value) || {}).podjetje;
     wizard(form, {
       onStep: i => { if (i === 2) $("#npSummary").innerHTML = `<dt>Ime</dt><dd>${esc($("#npIme").value)}</dd><dt>Delodajalec</dt><dd>${esc(jobLabel())}</dd><dt>Začetek</dt><dd>${esc($("#npZacetek").value || "po dogovoru")}</dd><dt>EMŠO</dt><dd>${esc($("#npEmso").value.slice(0, 4))}•••••••••</dd><dt>Prevzem</dt><dd>${esc($("input[name=prevzem]:checked").value)}</dd>`; },
-      onFinish: () => {
-        const st = "EN-2026-" + String(Math.floor(10000 + Math.random() * 89999));
-        // EMŠO se ne shrani – v bazo gre le, kar je potrebno za prikaz napotnice (GDPR, minimizacija podatkov)
-        state.referrals.unshift({ st, studentId: u.id, ime: $("#npIme").value.trim(), jobId: sel.value === "drugo" ? null : Number(sel.value), podjetje: jobLabel(), datum: today(), zacetek: $("#npZacetek").value, status: "V obdelavi" }); save();
+      onFinish: async () => {
+        // EMŠO gre na strežnik, ki preveri kontrolno števko in ga shrani šifriranega (NFZ-05); v brskalniku se ne hrani
+        const drugo = sel.value === "drugo";
+        const n = await busy($("[data-next]", form), () => API.narociNapotnico({ delo_id: drugo ? null : Number(sel.value),
+          podjetje: drugo ? $("#npPodjetje").value.trim() : "", naziv: drugo ? $("#npNaziv").value.trim() : "",
+          ime: $("#npIme").value.trim(), emso: $("#npEmso").value, zacetek: $("#npZacetek").value,
+          prevzem: $("input[name=prevzem]:checked").value }).catch(e => {
+            if (e.data && e.data.preusmeri) location.href = e.data.preusmeri + "?next=napotnica" + (jobId ? "&job=" + jobId : "");
+            throw e;
+          }));
+        if (!n) return;
+        state.referrals.unshift(n);
+        const st = esc(n.st);
         wrap.innerHTML = `<div class="card form-card">${successHTML("Napotnica je naročena", `Številka napotnice: <b>${st}</b>. Delodajalec jo prejme elektronsko, ti pa obvestilo po e-pošti, ko bo potrjena (običajno isti delovni dan).`, `<a class="btn btn-primary" href="moj-racun.html">Poglej v Mojem računu</a><a class="btn btn-outline" href="prosta-dela.html">Poišči še eno delo</a>`)}</div>`;
         toast("Napotnica je naročena.");
       }
@@ -678,10 +686,10 @@
     let mode = "bruto";
     const p = SS.STOPNJE.prispevkiStudent;
     const run = () => {
-      const urna = parseFloat($("#cUrna").value) || 0, ure = parseFloat($("#cUre").value) || 0;
-      let bruto = urna * ure;
-      if (mode === "neto") bruto = (urna * ure) / (1 - p);
-      const pr = bruto * p, neto = bruto - pr;
+      const urna = Math.max(0, parseFloat($("#cUrna").value) || 0), ure = Math.max(0, parseFloat($("#cUre").value) || 0);
+      // isti modul kot na strežniku in v enotskih testih (js/izracun.js, TP-05)
+      const r = mode === "neto" ? Izracun.izNeto(urna * ure, SS.STOPNJE) : Izracun.zasluzek(urna, ure, SS.STOPNJE);
+      const pr = r.prispevki, neto = r.neto, bruto = r.bruto;
       if (!$("#cNeto")) $("#cOut").innerHTML = `
         <div class="result-row"><span>Bruto zaslužek</span><b id="cBruto"></b></div>
         <div class="result-row"><span>Prispevki (${(p * 100).toLocaleString("sl-SI")} %)</span><b id="cPr"></b></div>
@@ -700,12 +708,12 @@
   PAGES.costCalc = () => {
     const d = SS.STOPNJE.dajatveDelodajalec;
     const run = () => {
-      const urna = parseFloat($("#kUrna").value) || 0, ure = parseFloat($("#kUre").value) || 0, st = parseInt($("#kSt").value) || 1;
-      const bruto = urna * ure * st, daj = bruto * d;
+      const urna = Math.max(0, parseFloat($("#kUrna").value) || 0), ure = Math.max(0, parseFloat($("#kUre").value) || 0), st = Math.max(1, parseInt($("#kSt").value) || 1);
+      const k = Izracun.strosekPodjetja(urna * ure * st, SS.STOPNJE), bruto = k.bruto, daj = k.dajatve;
       if (!$("#kTot")) $("#kOut").innerHTML = `<div class="result-row"><span>Bruto za študente</span><b id="kBruto"></b></div><div class="result-row"><span>Dajatve in prispevki (${(d * 100).toLocaleString("sl-SI")} %)</span><b id="kDaj"></b></div><div class="stack-sm" style="gap:2px"><span>Skupni strošek podjetja</span><span class="result-total" id="kTot"></span></div><p class="small" style="color:#c8d6e8">Študent prejme neto <span id="kNeto"></span>.</p>`;
       $("#kBruto").textContent = eur(bruto); $("#kDaj").textContent = eur(daj);
-      $("#kNeto").textContent = eur(bruto * (1 - SS.STOPNJE.prispevkiStudent));
-      tweenEur($("#kTot"), bruto + daj);
+      $("#kNeto").textContent = eur(Izracun.zasluzek(bruto, 1, SS.STOPNJE).neto);
+      tweenEur($("#kTot"), k.skupaj);
     };
     $$("#costForm input").forEach(i => i.addEventListener("input", run));
     $("#costForm").addEventListener("submit", e => e.preventDefault());
@@ -718,18 +726,24 @@
     $("#demoStudent").addEventListener("click", () => fill(SS.DEMO_ACCOUNTS[0]));
     $("#demoCompany").addEventListener("click", () => fill(SS.DEMO_ACCOUNTS[1]));
     const n = params.get("next"); if (n) $$("[data-keep-next]").forEach(a => a.href += "?next=" + encodeURIComponent(n));
-    $("#loginForm").addEventListener("submit", e => {
+    $("#loginForm").addEventListener("submit", async e => {
       e.preventDefault(); if (!validate(e.target)) return;
-      const u = findUser($("#lgEmail").value);
-      if (!u || u.geslo !== salted(u.email, $("#lgPass").value)) { $("#lgErr").hidden = false; $("#lgPass").value = ""; $("#lgPass").focus(); return; }
-      login(u); location.href = nextUrl("moj-racun.html");
+      const btn = $("button[type=submit]", e.target); btn.disabled = true;
+      try {
+        const u = await API.prijava($("#lgEmail").value.trim(), $("#lgPass").value);
+        try { sessionStorage.setItem(CACHE, JSON.stringify(u)); } catch (er) {}
+        location.href = nextUrl("moj-racun.html");
+      } catch (er) {
+        btn.disabled = false;
+        if (er.status === 401) { $("#lgErr").hidden = false; $("#lgPass").value = ""; $("#lgPass").focus(); } else toast(er.message);
+      }
     });
   };
 
   PAGES.account = () => {
     const u = me();
     if (!u) { location.replace("prijava.html?next=moj-racun.html"); return; }
-    $("#logout").onclick = () => { state.session = null; save(); location.href = "index.html"; };
+    $("#logout").onclick = logout;
     const root = $("#accRoot");
     // Moji podatki: urejanje profila in menjava gesla
     const fld = (id, label, val, extra = "") => `<div class="field"><label for="${id}">${label}</label><input type="text" id="${id}" value="${esc(val || "")}" ${extra}></div>`;
@@ -746,17 +760,36 @@
           <div class="field"><label for="pfNew">Novo geslo</label><input type="password" id="pfNew" autocomplete="new-password" data-minlen="8"></div>
         </div></details>
         <div class="form-actions" style="margin-top:0"><button class="btn btn-primary" type="submit">Shrani podatke</button></div>
-      </form>`;
-    root.onsubmit = e => {
+      </form>
+      <div class="card stack" id="zasebnost">
+        <h2 style="font-size:1.3rem">Moji podatki in zasebnost</h2>
+        <p class="muted small">Po GDPR lahko kadar koli prenesete vse podatke, ki jih hranimo o vas, ali izbrišete račun skupaj s prijavami in napotnicami.</p>
+        <div class="row" style="gap:10px;flex-wrap:wrap"><a class="btn btn-outline btn-sm" href="/api/me/izvoz" download>Prenesi moje podatke (JSON)</a><button class="btn btn-outline btn-sm" type="button" data-delete-account>Izbriši račun</button></div>
+      </div>`;
+    root.onsubmit = async e => {
       if (e.target.id !== "podatki") return;
       e.preventDefault(); if (!validate(e.target)) return;
       const nw = $("#pfNew").value;
-      if (nw && u.geslo !== salted(u.email, $("#pfOld").value)) { toast("Trenutno geslo ni pravilno."); $("#pfOld").focus(); return; }
-      if (u.tip === "student") { u.ime = $("#pfIme").value.trim(); u.priimek = $("#pfPriimek").value.trim(); u.sola = $("#pfSola").value.trim(); }
-      else { u.oseba = $("#pfOseba").value.trim(); u.naslov = $("#pfNaslov").value.trim(); }
-      u.tel = $("#pfTel").value.replace(/\s/g, "");
-      if (nw) u.geslo = salted(u.email, nw);
-      save(); toast(nw ? "Podatki in geslo so shranjeni." : "Podatki so shranjeni."); PAGES.account(); refreshChrome();
+      const podatki = u.tip === "student"
+        ? { ime: $("#pfIme").value.trim(), priimek: $("#pfPriimek").value.trim(), sola: $("#pfSola").value.trim() }
+        : { oseba: $("#pfOseba").value.trim(), naslov: $("#pfNaslov").value.trim() };
+      podatki.tel = $("#pfTel").value.replace(/\s/g, "");
+      if (nw) { podatki.staroGeslo = $("#pfOld").value; podatki.novoGeslo = nw; }
+      const nu = await busy($("button[type=submit]", e.target), () => API.posodobiProfil(podatki));
+      if (!nu) { if (nw) $("#pfOld").focus(); return; }
+      Object.assign(u, nu); try { sessionStorage.setItem(CACHE, JSON.stringify(nu)); } catch (er) {}
+      toast(nw ? "Podatki in geslo so shranjeni." : "Podatki so shranjeni."); PAGES.account(); refreshChrome();
+    };
+    // Izbris računa zahteva drugi klik (enako kot zavrnitev kandidata, ugotovitev U5)
+    const deleteClick = async e => {
+      const b = e.target.closest("[data-delete-account]"); if (!b) return false;
+      if (!b.dataset.armed) {
+        b.dataset.armed = "1"; b.textContent = "Res izbriši? Tega ni mogoče razveljaviti."; b.classList.add("btn-red"); b.classList.remove("btn-outline");
+        setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.textContent = "Izbriši račun"; b.classList.remove("btn-red"); b.classList.add("btn-outline"); } }, 5000);
+        return true;
+      }
+      if (await busy(b, () => API.izbrisiRacun().then(() => true))) { try { sessionStorage.removeItem(CACHE); } catch (er) {} location.href = "index.html"; }
+      return true;
     };
     const kpi = (label, val, sub, color) => `<div class="kpi"><span class="small muted">${label}</span><b${color ? ` style="font-size:1.05rem;color:${color}"` : ""}>${val}</b><span class="small muted">${sub}</span></div>`;
     const nav = items => `<nav class="dash-nav" aria-label="Moj račun">${items.map(x => `<a href="#${x[0]}">${x[1]}</a>`).join("")}</nav>`;
@@ -798,10 +831,12 @@
           </div>
           ${profileCard()}
         </div></div>`;
-      root.onclick = e => {
+      root.onclick = async e => {
+        if (await deleteClick(e)) return;
         const b = e.target.closest("[data-withdraw]"); if (!b) return;
-        state.applications = state.applications.filter(a => a.id !== b.dataset.withdraw); save();
-        toast("Prijava je umaknjena."); PAGES.account();
+        if (!(await busy(b, () => API.umakniPrijavo(b.dataset.withdraw).then(() => true)))) return;
+        state.applications = state.applications.filter(a => String(a.id) !== b.dataset.withdraw);
+        toast("Prijava je umaknjena."); PAGES.account(); refreshChrome();
       };
       return;
     }
@@ -842,13 +877,14 @@
         <div class="card stack" id="napotnice">
           <h2 style="font-size:1.3rem">Napotnice za vaše oglase</h2>
           <div class="table-wrap"><table class="tbl"><thead><tr><th>Številka</th><th>Študent</th><th>Delo</th><th>Stanje</th></tr></thead><tbody>
-            ${refs.length ? refs.map(n => `<tr><td>${esc(n.st)}</td><td>${esc(n.ime || "")}</td><td>${esc((jobById(n.jobId) || {}).naziv || "")}</td><td>${n.status === "V obdelavi" ? `<button class="btn btn-primary btn-sm" data-confirm-ref="${esc(n.st)}">Potrdi</button>` : `<span class="tag tag-ok">${esc(n.status)}</span>`}</td></tr>`).join("")
+            ${refs.length ? refs.map(n => `<tr><td>${esc(n.st)}</td><td>${esc(n.ime || "")}</td><td>${esc((jobById(n.jobId) || {}).naziv || "")}</td><td>${n.status === "V obdelavi" ? `<button class="btn btn-primary btn-sm" data-confirm-ref="${n.id}">Potrdi</button>` : `<span class="tag tag-ok">${esc(n.status)}</span>`}</td></tr>`).join("")
               : `<tr><td colspan="4" class="muted">Ko izbrani študent naroči napotnico, jo boste videli tukaj.</td></tr>`}
           </tbody></table></div>
         </div>
         ${profileCard()}
       </div></div>`;
-    root.onclick = e => {
+    root.onclick = async e => {
+      if (await deleteClick(e)) return;
       const d = e.target.closest("[data-decide]"), t = e.target.closest("[data-toggle-job]"), r = e.target.closest("[data-confirm-ref]");
       if (d && d.dataset.decide === "Zavrnjena" && !d.dataset.armed) {
         // Zavrnitev zahteva drugi klik, da je kandidat ne zavrne po nesreči (ugotovitev U5)
@@ -856,10 +892,19 @@
         setTimeout(() => { if (d.isConnected) { delete d.dataset.armed; d.textContent = "Zavrni"; d.classList.remove("btn-red"); d.classList.add("btn-outline"); } }, 4000);
         return;
       }
-      if (d) { const a = state.applications.find(x => x.id === d.dataset.id); a.status = d.dataset.decide; save(); toast(a.status === "Sprejeta" ? `${a.ime} je sprejet(a). Študent to vidi v svojem računu.` : "Prijava je zavrnjena."); }
-      else if (t) { const j = state.jobs.find(x => String(x.id) === t.dataset.toggleJob); j.aktiven = j.aktiven === false; save(); toast(j.aktiven ? "Oglas je ponovno objavljen." : "Oglas je zaključen in ni več med prostimi deli."); }
-      else if (r) { const n = state.referrals.find(x => x.st === r.dataset.confirmRef); n.status = "Potrjena"; save(); toast("Napotnica je potrjena."); }
-      else return;
+      if (d) {
+        const a = state.applications.find(x => String(x.id) === d.dataset.id);
+        const na = await busy(d, () => API.odlociPrijavo(a.id, d.dataset.decide)); if (!na) return;
+        Object.assign(a, na); toast(a.status === "Sprejeta" ? `${a.ime} je sprejet(a). Študent to vidi v svojem računu.` : "Prijava je zavrnjena.");
+      } else if (t) {
+        const j = state.jobs.find(x => String(x.id) === t.dataset.toggleJob);
+        const nj = await busy(t, () => API.aktivenOglas(j.id, j.aktiven === false)); if (!nj) return;
+        Object.assign(j, nj); toast(j.aktiven ? "Oglas je ponovno objavljen." : "Oglas je zaključen in ni več med prostimi deli.");
+      } else if (r) {
+        const n = state.referrals.find(x => String(x.id) === r.dataset.confirmRef);
+        const nn = await busy(r, () => API.potrdiNapotnico(n.id)); if (!nn) return;
+        Object.assign(n, nn); toast("Napotnica je potrjena.");
+      } else return;
       PAGES.account(); refreshChrome();
     };
   };
@@ -891,23 +936,19 @@
     }
     $$("#postForm input, #postForm select, #postForm textarea").forEach(el => el.addEventListener("input", prev));
     prev();
-    $("#postForm").addEventListener("submit", e => {
+    $("#postForm").addEventListener("submit", async e => {
       e.preventDefault(); if (!validate(e.target)) return;
-      const imgByKat = { "Strežba": "strezba.jpg", "Skladiščna dela": "skladisce.jpg", "Proizvodna dela": "skladisce.jpg", "Računalniška dela, informatika": "it.jpg" };
+      const oglas = { naziv: $("#ogNaziv").value.trim(), kat: katSel.value, regija: regSel.value, kraj: $("#ogKraj").value.trim(),
+        urna: parseFloat($("#ogUrna").value) || 0, cas: $("#ogCas").value.trim(), opis: $("#ogOpis").value.trim(), dijaki: $("#ogDijaki").checked };
+      const btn = $("button[type=submit]", e.target);
       if (editing) {
-        Object.assign(editing, { naziv: $("#ogNaziv").value.trim(), kat: katSel.value, regija: regSel.value, kraj: $("#ogKraj").value.trim(),
-          urna: parseFloat($("#ogUrna").value) || 0, cas: $("#ogCas").value.trim(), opis: $("#ogOpis").value.trim(), dijaki: $("#ogDijaki").checked,
-          img: imgByKat[katSel.value] || "podjetja.jpg", pogoji: [$("#ogDijaki").checked ? "status dijaka ali študenta" : "status študenta"] });
-        save();
+        const nj = await busy(btn, () => API.urediOglas(editing.id, oglas)); if (!nj) return;
+        Object.assign(editing, nj);
         $("#postWrap").innerHTML = `<div class="card form-card">${successHTML("Oglas je posodobljen", `Spremembe oglasa »${esc(editing.naziv)}« (šifra ${editing.id}) so takoj vidne med prostimi deli.`, `<a class="btn btn-primary" href="delo.html?id=${editing.id}">Poglej oglas</a><a class="btn btn-outline" href="moj-racun.html#oglasi">Moji oglasi</a>`)}</div>`;
         window.scrollTo({ top: 0 }); return;
       }
-      const ids = state.jobs.concat(SS.JOBS).map(j => Number(j.id));
-      const j = { id: Math.max(...ids) + 1, ownerId: u.id, aktiven: true, naziv: $("#ogNaziv").value.trim(), podjetje: u.naziv, kat: katSel.value,
-        regija: regSel.value, kraj: $("#ogKraj").value.trim(), urna: parseFloat($("#ogUrna").value) || 0, cas: $("#ogCas").value.trim(),
-        trajanje: "Po dogovoru", dijaki: $("#ogDijaki").checked, od: "takoj", objavljeno: today(), img: imgByKat[katSel.value] || "podjetja.jpg",
-        opis: $("#ogOpis").value.trim(), naloge: [], pogoji: [$("#ogDijaki").checked ? "status dijaka ali študenta" : "status študenta"] };
-      state.jobs.unshift(j); save();
+      const j = await busy(btn, () => API.oddajOglas(oglas)); if (!j) return;
+      state.jobs.unshift(j);
       $("#postWrap").innerHTML = `<div class="card form-card">${successHTML("Oglas je objavljen", `Oglas »${esc(j.naziv)}« (šifra ${j.id}) je zdaj med prostimi deli. Prijave kandidatov boste videli v Mojem računu.`, `<a class="btn btn-primary" href="delo.html?id=${j.id}">Poglej oglas</a><a class="btn btn-outline" href="moj-racun.html#oglasi">Moji oglasi</a>`)}</div>`;
       window.scrollTo({ top: 0 });
     });
@@ -915,13 +956,14 @@
 
   PAGES.partner = () => {
     if (me()) { $("#partnerWrap").innerHTML = `<div class="card form-card stack"><h2>Že ste prijavljeni</h2><p class="muted">Prijavljeni ste kot ${esc(fullName(me()))}. Za nov račun podjetja se najprej odjavite.</p><div class="form-actions"><a class="btn btn-primary" href="moj-racun.html">Moj račun</a></div></div>`; return; }
-    $("#partnerForm").addEventListener("submit", e => {
+    $("#partnerForm").addEventListener("submit", async e => {
       e.preventDefault(); if (!validate(e.target)) return;
       const email = $("#ptEmail").value.trim();
-      const u = { id: uid("u"), tip: "podjetje", email, geslo: salted(email, $("#ptGeslo").value), naziv: $("#ptNaziv").value.trim(),
-        davcna: $("#ptDavcna").value.replace(/\s/g, ""), maticna: $("#ptMaticna").value.trim(), naslov: $("#ptNaslov").value.trim(),
-        dejavnost: $("#ptDejavnost").value.trim(), oseba: $("#ptOseba").value.trim(), tel: $("#ptTel").value.replace(/\s/g, "") };
-      state.users.push(u); login(u); refreshChrome();
+      const u = await busy($("button[type=submit]", e.target), () => API.registracija({ vloga: "podjetje", email, geslo: $("#ptGeslo").value,
+        naziv: $("#ptNaziv").value.trim(), davcna: $("#ptDavcna").value.replace(/\s/g, ""), tel: $("#ptTel").value.replace(/\s/g, ""),
+        profil: { maticna: $("#ptMaticna").value.trim(), naslov: $("#ptNaslov").value.trim(), dejavnost: $("#ptDejavnost").value.trim(), oseba: $("#ptOseba").value.trim() } }));
+      if (!u) return;
+      await reload(); refreshChrome();
       $("#partnerWrap").innerHTML = `<div class="card form-card">${successHTML("Račun podjetja je ustvarjen", `Dobrodošli, ${esc(u.naziv)}! Prijavljeni ste in lahko takoj objavite oglas. Pogodbo o sodelovanju boste prejeli na ${esc(email)}.`, `<a class="btn btn-red" href="${esc(nextUrl("oddaja-oglasa.html"))}">Oddaj prvi oglas</a><a class="btn btn-outline" href="moj-racun.html">Moj račun</a>`)}</div>`;
       window.scrollTo({ top: 0 });
     });
@@ -959,20 +1001,25 @@
   };
 
   PAGES.reset = () => {
-    let target = null;
-    $("#resetForm").addEventListener("submit", e => {
+    const zeton = params.get("zeton");
+    let demo = null;
+    const showNew = () => { $("#resetForm").hidden = true; $("#resetSent").hidden = true; $("#newPassForm").hidden = false; $("#rsFor").textContent = "svoj račun"; $("#rsGeslo").focus(); };
+    if (zeton) showNew();   // odprta povezava iz e-pošte
+    $("#resetForm").addEventListener("submit", async e => {
       e.preventDefault(); if (!validate(e.target)) return;
-      // Isto sporočilo ne glede na to, ali račun obstaja – tako stran ne izda, kateri naslovi so registrirani
-      target = findUser($("#rsEmail").value);
+      // Strežnik vrne isto sporočilo ne glede na to, ali račun obstaja, zato stran ne izda registriranih naslovov
+      const r = await busy($("button[type=submit]", e.target), () => API.pozabljeno($("#rsEmail").value.trim())); if (!r) return;
+      demo = r.demoPovezava || null;
       e.target.hidden = true; $("#resetSent").hidden = false;
     });
     $("#resetOpen").addEventListener("click", () => {
-      if (!target) { toast("Za ta naslov ni računa, zato povezava ni bila poslana."); return; }
-      $("#resetSent").hidden = true; $("#newPassForm").hidden = false; $("#rsFor").textContent = target.email; $("#rsGeslo").focus();
+      if (demo) location.href = demo;
+      else toast("Povezavo za ponastavitev smo poslali na vaš e-naslov (če račun obstaja).");
     });
-    $("#newPassForm").addEventListener("submit", e => {
+    $("#newPassForm").addEventListener("submit", async e => {
       e.preventDefault(); if (!validate(e.target)) return;
-      target.geslo = salted(target.email, $("#rsGeslo").value); login(target);
+      const u = await busy($("button[type=submit]", e.target), () => API.ponastavi(zeton, $("#rsGeslo").value)); if (!u) return;
+      try { sessionStorage.setItem(CACHE, JSON.stringify(u)); } catch (er) {}
       location.href = "moj-racun.html";
     });
   };
@@ -983,8 +1030,10 @@
 
   /* ---------- Zagon ---------- */
   mountChrome();
-  const start = () => {
+  const start = async () => {
     mountBottom();
+    try { await reload(); refreshChrome(); }
+    catch (e) { toast("Strežnik se zaganja ali ni dosegljiv. Poskusite znova čez nekaj sekund."); }
     const page = document.body.dataset.page;
     if (PAGES[page]) PAGES[page]();
     setupReveal();
