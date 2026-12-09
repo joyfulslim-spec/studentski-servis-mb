@@ -39,6 +39,7 @@ Testi: `npm test` (SQLite v pomnilniku), `npx vitest run --coverage` (s pokritos
 - `server/` – Express: `app.js`, `auth.js` (JWT v piškotku HttpOnly), `sifra.js` (AES-256-GCM za EMŠO), `pripravi.js` (priprava baze ob zagonu), `routes/` (auth, me, dela, prijave, napotnice, status, priljubljena, skrbnik), `migrations/`, `seeds/`
 - `tests/` – `unit/` (izračuni), `api/` (integracijski testi celotne poti), `pg.mjs` (isti testi na PostgreSQL)
 - `.github/workflows/ci.yml` – testi ob vsakem pushu
+- `docs/` – projektna dokumentacija v2.0, načrt uporabniškega testa in vmesna predstavitev
 
 ## Varnost in zasebnost
 - Gesla: bcrypt. Seja: JWT v piškotku `HttpOnly`, `SameSite=Strict`, na spletu `Secure`.
