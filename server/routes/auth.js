@@ -35,8 +35,11 @@ router.post("/register", async (req, res) => {
     ime: str(b.ime), priimek: str(b.priimek), tel: str(b.tel, 20), naziv: str(b.naziv), davcna: str(b.davcna, 20),
     status_velja_do: b.vloga === "student" ? konecSolskegaLeta() : null,
     profil: JSON.stringify(profil),
+    odobren: b.vloga === "podjetje" ? 0 : 1,      // FZ-16: podjetje odobri skrbnik
   }).returning("id");
   const u = await db("uporabniki").where("id", id).first();
+  if (u.vloga === "podjetje" && process.env.ADMIN_EMAIL)
+    await poslji(process.env.ADMIN_EMAIL, "Novo podjetje čaka na odobritev", `${u.naziv} (${u.email}) se je vpisalo. Odobri ga na strani Skrbnik.`);
   prijavi(res, u);
   res.status(201).json(vUporabnika(u));
 });

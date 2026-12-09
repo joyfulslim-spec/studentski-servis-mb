@@ -37,14 +37,20 @@ exports.vNapotnico = r => ({
   datum: sl(r.created_at), zacetek: r.zacetek, status: r.status,
 });
 
-exports.vUporabnika = u => {
+// zahteva = zadnja vrstica iz »statusi« (podaljšanje, ki čaka na skrbnika ali je bilo zavrnjeno, FZ-16)
+exports.vUporabnika = (u, zahteva) => {
   const do_ = iso(u.status_velja_do);
+  const preverjanje = zahteva && zahteva.stanje !== "potrjen"
+    ? { leto: zahteva.solsko_leto, stanje: zahteva.stanje, razlog: zahteva.razlog || "", datum: sl(zahteva.created_at) } : null;
   return {
     ...json(u.profil, {}),
     id: u.id, tip: u.vloga, email: u.email, ime: u.ime, priimek: u.priimek, tel: u.tel, naziv: u.naziv, davcna: u.davcna,
-    status: u.vloga === "student" ? { veljaven: !!do_ && do_ >= iso(new Date()), do: do_ ? sl(do_) : "–" } : undefined,
+    status: u.vloga === "student" ? { veljaven: !!do_ && do_ >= iso(new Date()), do: do_ ? sl(do_) : "–", preverjanje } : undefined,
+    odobren: u.vloga === "podjetje" ? !!Number(u.odobren ?? 1) : undefined,
   };
 };
+
+exports.vNovico = r => ({ id: r.id, naslov: r.naslov, kat: r.kat, povzetek: r.povzetek, datum: r.datum });
 
 // Ali je oglas last tega podjetja? Vzorčni oglasi (brez podjetje_id) pripadajo podjetju z enakim nazivom.
 exports.lastnik = (delo, u) => !!delo && !!u && u.vloga === "podjetje" &&

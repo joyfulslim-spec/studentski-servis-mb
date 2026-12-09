@@ -4,10 +4,13 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 
 process.env.NODE_ENV = "test";
-process.env.DB_FILE = ":memory:";
 process.env.JWT_SECRET = "test-skrivnost";
+process.env.ADMIN_EMAIL = "skrbnik@test.si";
+process.env.ADMIN_GESLO = "Skrbnik123";
 process.env.EMSO_KEY = "0".repeat(64);
-delete process.env.DATABASE_URL;
+// npm run test:pg nastavi TEST_DATABASE_URL (začasni PostgreSQL), sicer SQLite v pomnilniku
+if (process.env.TEST_DATABASE_URL) process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+else { process.env.DB_FILE = ":memory:"; delete process.env.DATABASE_URL; }
 
 const request = require("supertest");
 const app = require("../../server/app.js");
@@ -17,8 +20,12 @@ const STUDENT = { email: "luka.novak@student.um.si", geslo: "Student123" };
 const PODJETJE = { email: "kavarna@lent-primer.si", geslo: "Podjetje123" };
 const EMSO = "0101005500002";        // izmišljen, s pravilno kontrolno števko
 
+const SKRBNIK = { email: "skrbnik@test.si", geslo: "Skrbnik123" };
+const PDF = Buffer.from("%PDF-1.4\n% testno potrdilo\n");
+
 const student = request.agent(app);   // agent si zapomni piškotek seje
 const podjetje = request.agent(app);
+const skrbnik = request.agent(app);
 
 beforeAll(async () => { await db.migrate.latest(); await db.seed.run(); });
 afterAll(() => db.destroy());
@@ -90,9 +97,37 @@ describe("tok: prijava na delo → izbira → napotnica (FZ-05, FZ-10, FZ-08, FZ
     const r = await student.post("/api/napotnica").send({ delo_id: 2611, emso: EMSO }).expect(409);
     expect(r.body.preusmeri).toBe("podaljsaj-status.html");
   });
-  it("podaljšanje statusa", async () => {
-    const r = await student.post("/api/status").field("solsko_leto", "2026/27").field("sola", "FERI").expect(201);
-    expect(r.body.status.veljaven).toBe(true);
+  let zahtevaId;
+  it("FZ-16: podaljšan status čaka na skrbnika, napotnica še ni mogoča", async () => {
+    const r = await student.post("/api/status").field("solsko_leto", "2026/27").field("sola", "FERI")
+      .attach("potrdilo", PDF, { filename: "potrdilo.pdf", contentType: "application/pdf" }).expect(201);
+    expect(r.body.status.veljaven).toBe(false);
+    expect(r.body.status.preverjanje).toMatchObject({ leto: "2026/27", stanje: "caka" });
+    await student.post("/api/status").field("solsko_leto", "2026/27").expect(409);     // druga zahteva ne
+    await student.post("/api/napotnica").send({ delo_id: 2611, emso: EMSO }).expect(409);
+  });
+  it("FZ-16: do pregleda skrbnika nimata dostopa študent in podjetje", async () => {
+    await student.get("/api/skrbnik/pregled").expect(403);
+    await podjetje.get("/api/skrbnik/pregled").expect(403);
+    await request(app).get("/api/skrbnik/pregled").expect(401);
+  });
+  it("FZ-16: skrbnik vidi potrdilo, zavrnitev brez razloga → 400, potrditev podaljša status", async () => {
+    await skrbnik.post("/api/auth/login").send(SKRBNIK).expect(200);
+    const p = await skrbnik.get("/api/skrbnik/pregled").expect(200);
+    const z = p.body.statusi.find(s => s.email === STUDENT.email);
+    expect(z).toMatchObject({ leto: "2026/27", imaDatoteko: true });
+    zahtevaId = z.id;
+    const f = await skrbnik.get(`/api/skrbnik/statusi/${zahtevaId}/potrdilo`).buffer(true).expect(200);
+    expect(f.headers["content-type"]).toContain("application/pdf");
+    await skrbnik.patch(`/api/skrbnik/statusi/${zahtevaId}`).send({ odlocitev: "zavrni" }).expect(400);
+    await skrbnik.patch(`/api/skrbnik/statusi/${zahtevaId}`).send({ odlocitev: "potrdi" }).expect(200);
+    const s = await student.get("/api/stanje").expect(200);
+    expect(s.body.jaz.status).toMatchObject({ veljaven: true, do: "30. 9. 2027", preverjanje: null });
+  });
+  it("po odločitvi se potrdilo izbriše (NFZ-05)", async () => {
+    const z = await db("statusi").where("id", zahtevaId).first();
+    expect(z.vsebina).toBeNull();
+    await skrbnik.get(`/api/skrbnik/statusi/${zahtevaId}/potrdilo`).expect(404);
   });
   it("TP-03: neveljaven EMŠO → 400, veljaven → 201", async () => {
     await student.post("/api/napotnica").send({ delo_id: 2611, emso: "0101005500003" }).expect(400);
@@ -106,9 +141,77 @@ describe("tok: prijava na delo → izbira → napotnica (FZ-05, FZ-10, FZ-08, FZ
     expect(u.emso_sifriran).toBeTruthy();
     expect(u.emso_sifriran).not.toContain(EMSO);
   });
+  it("FZ-17: pred potrditvijo ur ni mogoče vpisati", async () => {
+    await podjetje.post(`/api/napotnica/${napotnicaId}/ure`).send({ datum: "2026-12-01", ure: 6 }).expect(409);
+  });
   it("podjetje potrdi napotnico", async () => {
     const r = await podjetje.patch(`/api/napotnica/${napotnicaId}/potrdi`).expect(200);
     expect(r.body.status).toBe("Potrjena");
+  });
+  it("FZ-17: ure po dnevih, izračun bruto in neto, isti dan se prepiše", async () => {
+    await student.post(`/api/napotnica/${napotnicaId}/ure`).send({ datum: "2026-12-01", ure: 6 }).expect(403);
+    await podjetje.post(`/api/napotnica/${napotnicaId}/ure`).send({ datum: "2099-01-01", ure: 6 }).expect(400);
+    await podjetje.post(`/api/napotnica/${napotnicaId}/ure`).send({ datum: "2026-12-01", ure: 20 }).expect(400);
+    await podjetje.post(`/api/napotnica/${napotnicaId}/ure`).send({ datum: "2026-12-01", ure: 4 }).expect(201);
+    await podjetje.post(`/api/napotnica/${napotnicaId}/ure`).send({ datum: "2026-12-01", ure: 6 }).expect(200);
+    const r = await podjetje.post(`/api/napotnica/${napotnicaId}/ure`).send({ datum: "2026-12-02", ure: 4 }).expect(201);
+    // delo 2611: 8,20 €/h × 10 h = 82,00 € bruto; prispevki 15,5 % = 12,71 €; neto 69,29 €
+    expect(r.body.ure.length).toBe(2);
+    expect(r.body.skupajUr).toBe(10);
+    expect(r.body.zasluzek).toEqual({ bruto: 82, prispevki: 12.71, neto: 69.29 });
+  });
+  it("FZ-17: študent vidi ure in zaslužek; podjetje lahko vnos izbriše", async () => {
+    const s = await student.get("/api/stanje").expect(200);
+    const n = s.body.napotnice.find(x => x.id === napotnicaId);
+    expect(n.zasluzek.neto).toBe(69.29);
+    const r = await podjetje.delete(`/api/napotnica/${napotnicaId}/ure/${n.ure[1].id}`).expect(200);
+    expect(r.body.skupajUr).toBe(6);
+  });
+});
+
+describe("priljubljena dela (FZ-15)", () => {
+  it("študent doda in odstrani delo; seznam ostane po ponovni prijavi", async () => {
+    await podjetje.post("/api/priljubljena").send({ delo_id: 2611 }).expect(403);
+    await student.post("/api/priljubljena").send({ delo_id: 999999 }).expect(404);
+    await student.post("/api/priljubljena").send({ delo_id: 2611 }).expect(201);
+    const r = await student.post("/api/priljubljena").send({ delo_id: 2610 }).expect(201);
+    expect(r.body).toEqual([2610, 2611]);
+    await student.post("/api/priljubljena").send({ delo_id: 2611 }).expect(201);   // brez podvajanja
+    await student.post("/api/auth/logout").expect(204);
+    await student.post("/api/auth/login").send(STUDENT).expect(200);
+    const s = await student.get("/api/stanje").expect(200);
+    expect(s.body.priljubljena.sort()).toEqual([2610, 2611]);
+    const d = await student.delete("/api/priljubljena/2610").expect(200);
+    expect(d.body).toEqual([2611]);
+  });
+});
+
+describe("skrbnik: podjetja in novice (FZ-16)", () => {
+  const novo = request.agent(app);
+  it("novo podjetje ne more oddati oglasa, dokler ga skrbnik ne odobri", async () => {
+    const r = await novo.post("/api/auth/register").send({ email: "pekarna@primer.si", geslo: "Geslo1234", vloga: "podjetje", naziv: "Pekarna Test" }).expect(201);
+    expect(r.body.odobren).toBe(false);
+    await novo.post("/api/dela").send({ naziv: "Prodaja kruha", kat: "Delo v trgovini", urna: 8 }).expect(403);
+    const p = await skrbnik.get("/api/skrbnik/pregled").expect(200);
+    const id = p.body.podjetja.find(x => x.email === "pekarna@primer.si").id;
+    await skrbnik.patch(`/api/skrbnik/podjetja/${id}`).send({ odobren: true }).expect(200);
+    await novo.post("/api/dela").send({ naziv: "Prodaja kruha", kat: "Delo v trgovini", urna: 8 }).expect(201);
+  });
+  it("zavrnjeno podjetje je izbrisano", async () => {
+    const p = await skrbnik.get("/api/skrbnik/pregled").expect(200);
+    const id = p.body.podjetja.find(x => x.email === "novo-podjetje@primer.si").id;
+    await skrbnik.patch(`/api/skrbnik/podjetja/${id}`).send({ odobren: false }).expect(200);
+    expect(await db("uporabniki").where("id", id).first()).toBeUndefined();
+  });
+  it("skrbnik objavi in izbriše novico; vidijo jo vsi", async () => {
+    await podjetje.post("/api/skrbnik/novice").send({ naslov: "X", povzetek: "Y" }).expect(403);
+    await skrbnik.post("/api/skrbnik/novice").send({ naslov: "" }).expect(400);
+    const r = await skrbnik.post("/api/skrbnik/novice").send({ naslov: "Decembrski urnik", kat: "Pomembno", povzetek: "Med prazniki smo odprti od 8. do 12. ure." }).expect(201);
+    let s = await request(app).get("/api/stanje").expect(200);
+    expect(s.body.novice[0].naslov).toBe("Decembrski urnik");
+    await skrbnik.delete(`/api/skrbnik/novice/${r.body.id}`).expect(204);
+    s = await request(app).get("/api/stanje").expect(200);
+    expect(s.body.novice.some(n => n.id === r.body.id)).toBe(false);
   });
 });
 

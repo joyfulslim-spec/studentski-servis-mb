@@ -4,24 +4,29 @@ const bcrypt = require("bcryptjs");
 const db = require("../db");
 const { zahteva, odjavi } = require("../auth");
 const { desifriraj } = require("../sifra");
-const { vDelo, vPrijavo, vNapotnico, vUporabnika, lastnik } = require("../oblika");
+const { vDelo, vPrijavo, vUporabnika, vNovico, lastnik } = require("../oblika");
+const { polneNapotnice } = require("../ure");
+const { zadnjaZahteva } = require("./status");
+const { seznam: priljubljena } = require("./priljubljena");
 
-// Oglasi in prijave, ki jih sme videti ta uporabnik
+// Oglasi, novice ter prijave in napotnice, ki jih sme videti ta uporabnik
 async function stanje(user) {
   const dela = await db("dela").orderBy("id", "desc");
-  const out = { jaz: null, dela: dela.map(vDelo), prijave: [], napotnice: [] };
+  const novice = (await db("novice").orderBy("id", "desc")).map(vNovico);
+  const out = { jaz: null, dela: dela.map(vDelo), novice, prijave: [], napotnice: [], priljubljena: [] };
   if (!user) return out;
   const u = await db("uporabniki").where("id", user.id).first();
   if (!u) return out;
-  out.jaz = vUporabnika(u);
+  out.jaz = vUporabnika(u, u.vloga === "student" ? await zadnjaZahteva(u.id) : null);
   if (u.vloga === "student") {
     out.prijave = (await db("prijave").where("student_id", u.id).orderBy("id", "desc")).map(vPrijavo);
-    out.napotnice = (await db("napotnice").where("student_id", u.id).orderBy("id", "desc")).map(vNapotnico);
+    out.napotnice = await polneNapotnice(await db("napotnice").where("student_id", u.id).orderBy("id", "desc"));
+    out.priljubljena = await priljubljena(u.id);
   } else if (u.vloga === "podjetje") {
     const moji = dela.filter(d => lastnik(d, u)).map(d => d.id);
     if (moji.length) {
       out.prijave = (await db("prijave").whereIn("delo_id", moji).orderBy("id", "desc")).map(vPrijavo);
-      out.napotnice = (await db("napotnice").whereIn("delo_id", moji).orderBy("id", "desc")).map(vNapotnico);
+      out.napotnice = await polneNapotnice(await db("napotnice").whereIn("delo_id", moji).orderBy("id", "desc"));
     }
   }
   return out;
@@ -63,8 +68,9 @@ router.get("/me/izvoz", zahteva(), async (req, res) => {
   res.attachment("moji-podatki.json").json({
     profil,
     prijave: await db("prijave").where("student_id", id),
-    napotnice: await db("napotnice").where("student_id", id),
-    statusi: await db("statusi").where("student_id", id).select("solsko_leto", "sola", "stanje", "created_at"),
+    napotnice: await polneNapotnice(await db("napotnice").where("student_id", id)),
+    statusi: await db("statusi").where("student_id", id).select("solsko_leto", "sola", "stanje", "razlog", "datoteka", "created_at"),
+    priljubljena: await priljubljena(id),
     oglasi: await db("dela").where("podjetje_id", id),
     izvozeno: new Date().toISOString(),
   });

@@ -1,29 +1,31 @@
 /* /api/status: podaljšanje statusa s potrdilom o vpisu (FZ-08).
-   Potrdilo se shrani v data/potrdila (ni javno dostopno). Zaenkrat se status podaljša takoj;
-   ko bo dodan skrbnik (FZ-16), bo stanje »caka«, dokler ga ne potrdi. */
+   Od FZ-16 status postane veljaven šele, ko skrbnik potrdi potrdilo (routes/skrbnik.js).
+   Potrdilo je shranjeno v bazi in po odločitvi skrbnika izbrisano. */
 const router = require("express").Router();
-const path = require("node:path");
 const multer = require("multer");
 const db = require("../db");
 const { zahteva } = require("../auth");
 const { vUporabnika } = require("../oblika");
+const { poslji } = require("../posta");
 
-const SHRAMBA = path.join(__dirname, "..", "..", "data", "potrdila");
-const upload = multer({ dest: SHRAMBA, limits: { fileSize: 5 * 1024 * 1024 },
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (req, f, cb) => cb(null, ["application/pdf", "image/jpeg", "image/png"].includes(f.mimetype)) });
+
+const zadnjaZahteva = studentId => db("statusi").where("student_id", studentId).orderBy("id", "desc").first();
 
 router.post("/", zahteva("student"), upload.single("potrdilo"), async (req, res) => {
   const leto = String((req.body && req.body.solsko_leto) || "");
-  const m = leto.match(/^(\d{4})\/(\d{2})$/);          // "2026/27"
-  if (!m) return res.status(400).json({ napaka: "Izberi šolsko leto." });
-  const konec = Number(m[1]) + 1;
+  if (!/^\d{4}\/\d{2}$/.test(leto)) return res.status(400).json({ napaka: "Izberi šolsko leto." });
+  const z = await zadnjaZahteva(req.user.id);
+  if (z && z.stanje === "caka") return res.status(409).json({ napaka: "Tvoja zahteva za podaljšanje že čaka na pregled." });
   const sola = String(req.body.sola || "").trim().slice(0, 200);
-  await db("statusi").insert({ student_id: req.user.id, solsko_leto: leto, sola,
-    datoteka: req.file ? req.file.filename : null, mime: req.file ? req.file.mimetype : null });
+  await db("statusi").insert({ student_id: req.user.id, solsko_leto: leto, sola, stanje: "caka",
+    datoteka: req.file ? req.file.originalname.slice(0, 200) : null, mime: req.file ? req.file.mimetype : null,
+    vsebina: req.file ? req.file.buffer : null });
   const u = await db("uporabniki").where("id", req.user.id).first();
-  const profil = JSON.parse(u.profil || "{}"); if (sola) profil.sola = sola;
-  await db("uporabniki").where("id", u.id).update({ status_velja_do: `${konec}-09-30`, profil: JSON.stringify(profil), updated_at: db.fn.now() });
-  res.status(201).json(vUporabnika(await db("uporabniki").where("id", u.id).first()));
+  if (process.env.ADMIN_EMAIL) await poslji(process.env.ADMIN_EMAIL, "Novo potrdilo o vpisu čaka na pregled",
+    `${u.ime} ${u.priimek || ""} (${u.email}) je oddal potrdilo za šolsko leto ${leto}. Preglej ga na strani Skrbnik.`);
+  res.status(201).json(vUporabnika(u, await zadnjaZahteva(u.id)));
 });
 
-module.exports = Object.assign(router, { SHRAMBA });
+module.exports = Object.assign(router, { zadnjaZahteva });

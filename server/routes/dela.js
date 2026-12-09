@@ -38,6 +38,8 @@ router.post("/", zahteva("podjetje"), async (req, res) => {
   const o = preberiOglas(req.body || {});
   if (!o) return res.status(400).json({ napaka: "Naziv, vrsta dela in urna postavka so obvezni." });
   const u = await db("uporabniki").where("id", req.user.id).first();
+  if (!Number(u.odobren ?? 1))   // FZ-16: novo podjetje mora najprej odobriti skrbnik
+    return res.status(403).json({ napaka: "Vaš račun čaka na odobritev skrbnika. Oglase boste lahko oddali po odobritvi (običajno isti delovni dan)." });
   const [{ id }] = await db("dela").insert({ ...o, podjetje_id: u.id, podjetje: u.naziv, trajanje: "Po dogovoru", od: "takoj",
     objavljeno: sl(new Date()), naloge: "[]" }).returning("id");
   res.status(201).json(vDelo(await db("dela").where("id", id).first()));

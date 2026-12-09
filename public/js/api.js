@@ -31,5 +31,19 @@ window.API = (() => {
     narociNapotnico: podatki => klic("/napotnica", "POST", podatki),
     potrdiNapotnico: id => klic("/napotnica/" + id + "/potrdi", "PATCH"),
     podaljsajStatus: formData => klic("/status", "POST", formData),
+    // FZ-15 priljubljena dela
+    dodajPriljubljeno: deloId => klic("/priljubljena", "POST", { delo_id: deloId }),
+    odstraniPriljubljeno: deloId => klic("/priljubljena/" + deloId, "DELETE"),
+    // FZ-17 ure na napotnici
+    vpisiUre: (napId, datum, ure) => klic("/napotnica/" + napId + "/ure", "POST", { datum, ure }),
+    izbrisiUre: (napId, uraId) => klic("/napotnica/" + napId + "/ure/" + uraId, "DELETE"),
+    // FZ-16 skrbnik
+    skrbnik: {
+      pregled: () => klic("/skrbnik/pregled"),
+      odlociStatus: (id, odlocitev, razlog) => klic("/skrbnik/statusi/" + id, "PATCH", { odlocitev, razlog }),
+      odobriPodjetje: (id, odobren) => klic("/skrbnik/podjetja/" + id, "PATCH", { odobren }),
+      objaviNovico: n => klic("/skrbnik/novice", "POST", n),
+      izbrisiNovico: id => klic("/skrbnik/novice/" + id, "DELETE"),
+    },
   };
 })();

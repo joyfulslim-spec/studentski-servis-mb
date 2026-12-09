@@ -23,6 +23,8 @@ app.use("/api/dela", require("./routes/dela"));
 app.use("/api/prijava", require("./routes/prijave"));
 app.use("/api/napotnica", require("./routes/napotnice"));
 app.use("/api/status", require("./routes/status"));
+app.use("/api/priljubljena", require("./routes/priljubljena"));
+app.use("/api/skrbnik", require("./routes/skrbnik"));
 app.use("/api", (req, res) => res.status(404).json({ napaka: "Ni najdeno." }));
 
 app.use(express.static(PUB, { extensions: ["html"] }));

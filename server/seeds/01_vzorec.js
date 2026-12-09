@@ -5,7 +5,9 @@ const SS = require("../podatki");
 const { vIso } = require("../oblika");
 
 exports.seed = async knex => {
-  for (const t of ["statusi", "napotnice", "prijave", "dela", "uporabniki"]) await knex(t).del();
+  for (const t of ["ure", "priljubljena", "novice", "statusi", "napotnice", "prijave", "dela", "uporabniki"]) await knex(t).del();
+
+  await knex("novice").insert(SS.NEWS.slice().reverse().map(n => ({ naslov: n.naslov, kat: n.kat, povzetek: n.povzetek, datum: n.datum })));
 
   await knex("dela").insert(SS.JOBS.map(j => ({
     id: j.id, naziv: j.naziv, podjetje: j.podjetje, kat: j.kat, regija: j.regija, kraj: j.kraj,
@@ -34,4 +36,9 @@ exports.seed = async knex => {
 
   if (knex.client.config.client === "pg")   // PostgreSQL: števec id nadaljuj za vnesenimi oglasi
     await knex.raw("SELECT setval(pg_get_serial_sequence('dela','id'), (SELECT MAX(id) FROM dela))");
+
+  // Primer za FZ-16: podjetje, ki čaka na odobritev skrbnika (za predstavitev)
+  await knex("uporabniki").insert({ email: "novo-podjetje@primer.si", geslo_hash: await bcrypt.hash("Podjetje123", 10),
+    vloga: "podjetje", naziv: "Pekarna Tabor", davcna: "SI12345678", tel: "022345678", odobren: 0,
+    profil: JSON.stringify({ oseba: "Nina Kos", naslov: "Ulica Pohorskega bataljona 1, Maribor", dejavnost: "Pekarstvo" }) });
 };

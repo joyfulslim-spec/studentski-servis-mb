@@ -30,6 +30,8 @@
   const eur = n => (Number(n) || 0).toLocaleString("sl-SI", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
   const params = new URLSearchParams(location.search);
   const today = () => new Date().toLocaleDateString("sl-SI", { day: "numeric", month: "numeric", year: "numeric" });
+  const slDatum = iso => { const [y, m, d] = String(iso).split("-"); return `${Number(d)}. ${Number(m)}. ${y}`; };   // "2026-12-09" → "9. 12. 2026"
+  const isoDanes = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
   function toast(msg) {
     $$(".toast").forEach(t => t.remove());
@@ -44,10 +46,11 @@
      Ob nalaganju strani jih naloži /api/stanje. Prijavljeni uporabnik je shranjen še v sessionStorage,
      da se glava z imenom izriše takoj, brez premikanja vsebine (Lighthouse CLS). */
   const CACHE = "ssmb-jaz", PISKOTKI = "ssmb-piskotki";
-  const state = { piskotki: null, session: null, users: [], jobs: [], applications: [], referrals: [] };
+  const state = { piskotki: null, session: null, users: [], jobs: [], applications: [], referrals: [], favs: [] };
   function apply(s) {
     state.users = s.jaz ? [s.jaz] : []; state.session = s.jaz ? s.jaz.id : null;
-    if (s.dela) { state.jobs = s.dela; state.applications = s.prijave || []; state.referrals = s.napotnice || []; }
+    if (s.dela) { state.jobs = s.dela; state.applications = s.prijave || []; state.referrals = s.napotnice || []; state.favs = s.priljubljena || []; }
+    if (s.novice) SS.NEWS = s.novice;   // novice objavlja skrbnik (FZ-16)
   }
   try { const c = JSON.parse(sessionStorage.getItem(CACHE) || "null"); if (c) apply({ jaz: c }); } catch (e) {}
   try { state.piskotki = localStorage.getItem(PISKOTKI); } catch (e) {}
@@ -107,6 +110,7 @@
     chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
     tick: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
     upload: '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>',
+    heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.6 4.5 7.1 4.5c2 0 3.6 1.1 4.9 2.9 1.3-1.8 2.9-2.9 4.9-2.9 3.5 0 5.7 3.5 4.4 6.8-1.8 4.6-9.3 9.2-9.3 9.2z"/></svg>',
   };
   SS.I = I;
 
@@ -293,7 +297,7 @@
   }
 
   function setupReveal() {
-    const targets = $$("main .section h2, main .quick, main .job-card, main .news-card, main .stat, main .split > *, main .office, main .kpi, main .file-row, main .accordion details, main .card:not(.form-card):not(.filters-panel), main .status-banner");
+    const targets = $$("main .section h2, main .quick, main .job-item, main .news-card, main .stat, main .split > *, main .office, main .kpi, main .file-row, main .accordion details, main .card:not(.form-card):not(.filters-panel), main .status-banner");
     if (!("IntersectionObserver" in window) || reduceMotion) { $$(".stat b, .kpi b, #jobCount").forEach(countUp); return; }
     const io = new IntersectionObserver(entries => entries.forEach(en => {
       if (!en.isIntersecting) return;
@@ -328,11 +332,20 @@
 
   /* ---------- Skupni gradniki ---------- */
   const katColor = k => (SS.KAT_BARVE && SS.KAT_BARVE[k]) || "#5a6a7e";
+  // FZ-15: srček za priljubljena dela (študentom in obiskovalcem; podjetjem ne)
+  const isFav = id => state.favs.includes(Number(id));
+  function favBtn(j, big) {
+    const u = me(); if ((u && u.tip !== "student") || typeof j.id !== "number") return "";
+    const on = isFav(j.id), label = on ? "Odstrani iz priljubljenih" : "Shrani med priljubljene";
+    return big
+      ? `<button class="btn btn-outline btn-block fav-big${on ? " on" : ""}" type="button" data-fav="${j.id}" aria-pressed="${on}">${I.heart}<span data-fav-label>${on ? "Shranjeno med priljubljenimi" : "Shrani med priljubljene"}</span></button>`
+      : `<button class="fav-btn${on ? " on" : ""}" type="button" data-fav="${j.id}" aria-pressed="${on}" aria-label="${label}: ${esc(j.naziv)}" title="${label}">${I.heart}</button>`;
+  }
   function jobCard(j) {
     const app = typeof j.id === "number" ? myApplication(j.id) : null;
     const applied = !!app;
     // Sličica in barva kategorije (predlog iz testiranja: več barve in slik)
-    return `<a class="job-card" href="delo.html?id=${j.id}" style="--k:${katColor(j.kat)}">
+    return `<div class="job-item" style="--k:${katColor(j.kat)}"><a class="job-card" href="delo.html?id=${j.id}">
       <div class="job-top">
         <img class="job-thumb" src="img/mini/${esc(j.img || "podjetja.jpg")}" alt="" width="56" height="56" loading="lazy">
         <div class="stack-sm" style="gap:4px;min-width:0;flex:1"><span class="job-code">Šifra ${j.id} · ${esc(j.objavljeno)}</span><h3>${esc(j.naziv)}</h3></div>
@@ -340,7 +353,7 @@
       </div>
       <div class="meta"><span>${I.building}${esc(j.podjetje)}</span><span>${I.pin}${esc(j.kraj)}</span><span>${I.clock}${esc(j.cas)}</span></div>
       <div class="tags"><span class="tag tag-kat">${esc(j.kat)}</span>${j.dijaki ? '<span class="tag tag-ok">Tudi za dijake</span>' : ""}${applied ? `<span class="tag ${statusBadge(app.status)}">Prijava: ${esc(app.status.toLowerCase())}</span>` : ""}${j.ownerId ? '<span class="tag tag-red">Novo</span>' : ""}</div>
-    </a>`;
+    </a>${favBtn(j)}</div>`;
   }
   const statusText = (u = me()) => !u || !u.status ? "" : u.status.veljaven ? `Status veljaven do ${u.status.do}` : `Status je potekel ${u.status.do}`;
 
@@ -393,6 +406,21 @@
   }
   document.addEventListener("input", e => { if (e.target.getAttribute && e.target.getAttribute("aria-invalid") === "true") { e.target.setAttribute("aria-invalid", "false"); const er = e.target.closest(".field, .check")?.querySelector(".error[data-auto]"); if (er) er.remove(); } });
 
+  /* Izmišljeno potrdilo o vpisu kot pravi PDF, da ga skrbnik pri preizkusu lahko odpre (FZ-16) */
+  function testnoPotrdilo(ime, leto) {
+    const ascii = s => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\x20-\x7e]|[()\\]/g, "");
+    const txt = `BT /F1 20 Tf 60 770 Td (POTRDILO O VPISU - TESTNO) Tj /F1 13 Tf 0 -36 Td (Student: ${ascii(ime)}) Tj 0 -20 Td (Solsko leto: ${ascii(leto)}) Tj 0 -20 Td (Izmisljen dokument za preizkus strani, ni veljaven.) Tj ET`;
+    const objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", `<< /Length ${txt.length} >>\nstream\n${txt}\nendstream`];
+    let out = "%PDF-1.4\n"; const offs = [];
+    objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+    const xref = out.length;
+    out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, "0") + " 00000 n \n").join("") +
+      `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    return new Blob([out], { type: "application/pdf" });
+  }
+
   /* Nalaganje datoteke (klik ali povleci in spusti) */
   function dropzone(zone) {
     const input = $("input[type=file]", zone), title = $("[data-title]", zone);
@@ -418,6 +446,27 @@
   function successHTML(title, text, actions) {
     return `<div class="success"><div class="tick">${I.tick}</div><h2>${title}</h2><p class="lead">${text}</p><div class="form-actions" style="width:100%;max-width:520px">${actions}</div></div>`;
   }
+
+  /* FZ-15: klik na srček kjer koli na strani. Brez prijave vodi na prijavo in nazaj. */
+  function syncFav(x) {
+    const on = isFav(x.dataset.fav), label = on ? "Odstrani iz priljubljenih" : "Shrani med priljubljene";
+    x.classList.toggle("on", on); x.setAttribute("aria-pressed", String(on));
+    const l = $("[data-fav-label]", x);
+    if (l) l.textContent = on ? "Shranjeno med priljubljenimi" : "Shrani med priljubljene";
+    else { x.title = label; x.setAttribute("aria-label", label + x.getAttribute("aria-label").replace(/^[^:]*/, "")); }
+  }
+  document.addEventListener("click", async e => {
+    const b = e.target.closest("[data-fav]"); if (!b) return;
+    e.preventDefault();
+    if (!me()) { location.href = "prijava.html?next=" + here_q(); return; }
+    const id = Number(b.dataset.fav), on = isFav(id);
+    const seznam = await busy(b, () => on ? API.odstraniPriljubljeno(id) : API.dodajPriljubljeno(id));
+    if (!seznam) return;
+    state.favs = seznam;
+    $$(`[data-fav="${id}"]`).forEach(syncFav);
+    toast(on ? "Odstranjeno iz priljubljenih." : "Shranjeno med priljubljena dela.");
+    if (document.body.dataset.page === "account") PAGES.account();
+  });
 
   /* ============ STRANI ============ */
   const PAGES = {};
@@ -557,6 +606,7 @@
       ${list("Kaj boš delal", j.naloge)}${list("Kaj pričakujemo", j.pogoji)}`;
     $("#jFacts").innerHTML = `<dt>Plačilo</dt><dd>${eur(j.urna)} /h bruto<br><span class="muted small">≈ ${eur(j.urna * (1 - SS.STOPNJE.prispevkiStudent))} /h neto</span></dd>
       <dt>Kraj</dt><dd>${esc(j.kraj)}</dd><dt>Delovni čas</dt><dd>${esc(j.cas)}</dd><dt>Trajanje</dt><dd>${esc(j.trajanje || "Po dogovoru")}</dd><dt>Začetek</dt><dd>${esc(j.od || "takoj")}</dd><dt>Objavljeno</dt><dd>${esc(j.objavljeno)}</dd>`;
+    const fb = favBtn(j, true); if (fb) $("#jFacts").insertAdjacentHTML("afterend", `<div style="margin:6px 0 14px">${fb}</div>`);
     const others = allJobs().filter(x => x.id !== j.id);
     $("#similar").innerHTML = others.filter(x => x.kat === j.kat).concat(others.filter(x => x.regija === j.regija && x.kat !== j.kat)).slice(0, 2).map(jobCard).join("");
 
@@ -624,6 +674,13 @@
       wrap.innerHTML = `<div class="card form-card stack"><span class="tag tag-ok" style="align-self:flex-start">Veljaven do ${u.status.do}</span><h2>Tvoj status je veljaven</h2><p class="muted">Ni ti treba storiti ničesar. Status boš podaljšal ob začetku naslednjega šolskega leta – opomnili te bomo po e-pošti.</p><div class="form-actions">${next === "napotnica" ? `<a class="btn btn-primary" href="napotnica.html${params.get("job") ? "?job=" + encodeURIComponent(params.get("job")) : ""}">Nadaljuj z napotnico</a>` : `<a class="btn btn-primary" href="prosta-dela.html">Poišči delo</a>`}<a class="btn btn-outline" href="moj-racun.html">Moj račun</a></div></div>`;
       return;
     }
+    const pv = u.status.preverjanje;
+    if (pv && pv.stanje === "caka") {   // FZ-16: zahteva že čaka na skrbnika
+      wrap.innerHTML = `<div class="card form-card stack"><span class="tag tag-warn" style="align-self:flex-start">V preverjanju</span><h2>Potrdilo čaka na pregled</h2><p class="muted">Potrdilo za šolsko leto ${esc(pv.leto)} si oddal ${esc(pv.datum)}. Skrbnik ga pregleda običajno isti delovni dan. Ko ga potrdi, dobiš e-pošto in lahko naročiš napotnico.</p><div class="form-actions"><a class="btn btn-primary" href="moj-racun.html">Moj račun</a><a class="btn btn-outline" href="prosta-dela.html">Poišči delo</a></div></div>`;
+      return;
+    }
+    if (pv && pv.stanje === "zavrnjen")
+      $("#statusForm").insertAdjacentHTML("afterbegin", `<div class="notice warn" style="margin-bottom:16px"><b>Prejšnje potrdilo ni bilo potrjeno:</b> ${esc(pv.razlog)} Naloži novo potrdilo.</div>`);
     $("#stIme").value = fullName(u); $("#stEmail").value = u.email; $("#stClan").value = u.clanska || "";
     $$("input[name=leto]").forEach(r => r.addEventListener("change", () => { $("#stLeto").value = r.value; }));
     const form = $("#statusForm"); const file = dropzone($(".dropzone", form));
@@ -632,13 +689,16 @@
       onFinish: async () => {
         const fd = new FormData();
         fd.append("solsko_leto", $("#stLeto").value); fd.append("sola", $("#stSola").value.trim());
-        const f = $(".dropzone input[type=file]", form).files[0]; if (f) fd.append("potrdilo", f);
+        const f = $(".dropzone input[type=file]", form).files[0];
+        if (f) fd.append("potrdilo", f);
+        else if (file()) fd.append("potrdilo", testnoPotrdilo(fullName(u), $("#stLeto").value), file());   // »Uporabi testno potrdilo«
         const nu = await busy($("[data-next]", form), () => API.podaljsajStatus(fd));
         if (!nu) return;
-        Object.assign(u, nu);
-        wrap.innerHTML = `<div class="card form-card">${successHTML("Status je podaljšan", `Status velja do <b>${u.status.do}</b>. Potrdilo smo poslali na ${esc($("#stEmail").value)}.`,
-          next === "napotnica" ? `<a class="btn btn-primary" href="napotnica.html${params.get("job") ? "?job=" + encodeURIComponent(params.get("job")) : ""}">Nadaljuj z napotnico</a>` : `<a class="btn btn-primary" href="prosta-dela.html">Poišči delo</a><a class="btn btn-outline" href="index.html">Na začetno stran</a>`)}</div>`;
-        toast("Status je podaljšan.");
+        Object.assign(u, nu); try { sessionStorage.setItem(CACHE, JSON.stringify(nu)); } catch (er) {}
+        const leto = $("#stLeto").value, konec = Number(leto.slice(0, 4)) + 1;
+        wrap.innerHTML = `<div class="card form-card">${successHTML("Potrdilo je oddano", `Skrbnik ga bo pregledal, običajno isti delovni dan. Ko ga potrdi, dobiš e-pošto na ${esc($("#stEmail").value)} in status bo veljaven do <b>30. 9. ${konec}</b>.`,
+          `<a class="btn btn-primary" href="moj-racun.html">Moj račun</a><a class="btn btn-outline" href="prosta-dela.html">Poišči delo</a>`)}</div>`;
+        toast("Potrdilo je oddano v pregled.");
       }
     });
   };
@@ -648,6 +708,10 @@
     const u = me();
     if (!u) { needLogin(wrap, "Prijavi se za naročilo napotnice", "Napotnica je vezana na tvoj račun in veljaven status. Prijavi se ali se včlani.", "student"); return; }
     if (u.tip !== "student") { wrap.innerHTML = `<div class="card form-card stack"><p class="muted">Prijavljeni ste kot podjetje. Napotnice naročajo študenti; naročene napotnice za vaše oglase vidite v <a href="moj-racun.html">Mojem računu</a>.</p></div>`; return; }
+    if (!u.status.veljaven && u.status.preverjanje && u.status.preverjanje.stanje === "caka") {
+      wrap.innerHTML = `<div class="card form-card stack"><span class="tag tag-warn" style="align-self:flex-start">Status v preverjanju</span><h2>Počakaj na potrditev statusa</h2><p>Tvoje potrdilo o vpisu za ${esc(u.status.preverjanje.leto)} pregleduje skrbnik. Ko ga potrdi, dobiš e-pošto in lahko naročiš napotnico.</p><div class="form-actions"><a class="btn btn-outline" href="moj-racun.html">Moj račun</a></div></div>`;
+      return;
+    }
     if (!u.status.veljaven) {
       wrap.innerHTML = `<div class="card form-card stack"><span class="tag tag-warn" style="align-self:flex-start">${statusText(u)}</span><h2>Najprej podaljšaj status</h2><p>Napotnico lahko izdamo le z veljavnim statusom dijaka ali študenta. Podaljšanje traja približno 2 minuti, potem te vrnemo sem in podatki o delu ostanejo izbrani.</p><div class="form-actions"><a class="btn btn-primary" href="podaljsaj-status.html?next=napotnica${jobId ? "&job=" + jobId : ""}">Podaljšaj status</a></div></div>`;
       return;
@@ -740,9 +804,11 @@
     });
   };
 
+  let openUre = null;   // napotnica, pri kateri ima podjetje odprt vpis ur
   PAGES.account = () => {
     const u = me();
     if (!u) { location.replace("prijava.html?next=moj-racun.html"); return; }
+    if (u.tip === "skrbnik") { location.replace("skrbnik.html"); return; }
     $("#logout").onclick = logout;
     const root = $("#accRoot");
     // Moji podatki: urejanje profila in menjava gesla
@@ -799,16 +865,33 @@
       $("#accMeta").textContent = `Članska številka ${u.clanska} · ${u.sola || "šola ni vpisana"}`;
       const apps = state.applications.filter(a => a.studentId === u.id);
       const refs = state.referrals.filter(r => r.studentId === u.id);
-      const z = u.zasluzki || [], letos = z.reduce((s, x) => s + x[1], 0), max = Math.max(...z.map(x => x[1]), 1);
-      root.innerHTML = `<div class="dash">${nav([["pregled", "Pregled"], ["prijave", "Prijave na dela"], ["napotnice", "Napotnice"], ["zasluzek", "Zaslužek"], ["podatki", "Moji podatki"]])}
+      // Zaslužek po mesecih: pretekli meseci (vzorčni podatki) + ure, ki jih je podjetje vpisalo na napotnice (FZ-17)
+      const MES = ["Jan", "Feb", "Mar", "Apr", "Maj", "Jun", "Jul", "Avg", "Sep", "Okt", "Nov", "Dec"], leto = String(new Date().getFullYear());
+      const z = (u.zasluzki || []).map(x => [x[0], x[1]]);
+      // bruto seštejemo po mesecih in neto izračunamo enkrat, da se zaokroži enako kot na napotnici
+      const brutoMes = {};
+      refs.forEach(n => (n.ure || []).filter(x => x.datum.startsWith(leto)).forEach(x => {
+        const m = MES[Number(x.datum.slice(5, 7)) - 1]; brutoMes[m] = (brutoMes[m] || 0) + n.urna * x.ure;
+      }));
+      Object.entries(brutoMes).forEach(([m, b]) => {
+        const neto = Izracun.zasluzek(Izracun.r2(b), 1, SS.STOPNJE).neto;
+        const row = z.find(r => r[0] === m); if (row) row[1] = Izracun.r2(row[1] + neto); else z.push([m, neto]);
+      });
+      z.sort((a, b) => MES.indexOf(a[0]) - MES.indexOf(b[0]));
+      const letos = Izracun.r2(z.reduce((s, x) => s + x[1], 0)), max = Math.max(...z.map(x => x[1]), 1);
+      const pv = u.status.preverjanje, caka = pv && pv.stanje === "caka";
+      const favJobs = state.favs.map(id => jobById(id)).filter(Boolean);
+      root.innerHTML = `<div class="dash">${nav([["pregled", "Pregled"], ["prijave", "Prijave na dela"], ["napotnice", "Napotnice"], ["priljubljena", "Priljubljena dela"], ["zasluzek", "Zaslužek"], ["podatki", "Moji podatki"]])}
         <div class="stack">
-          ${u.status.veljaven ? "" : `<div class="status-banner"><span><b>${statusText(u)}.</b> Brez veljavnega statusa ne moreš naročiti napotnice.</span><a class="btn btn-primary btn-sm" href="podaljsaj-status.html">Podaljšaj status</a></div>`}
+          ${caka ? `<div class="status-banner"><span><b>Potrdilo o vpisu za ${esc(pv.leto)} čaka na pregled</b> (oddano ${esc(pv.datum)}). Status bo veljaven, ko ga potrdi skrbnik.</span></div>`
+            : pv && pv.stanje === "zavrnjen" && !u.status.veljaven ? `<div class="status-banner"><span><b>Potrdilo ni bilo potrjeno:</b> ${esc(pv.razlog)}</span><a class="btn btn-primary btn-sm" href="podaljsaj-status.html">Naloži novo potrdilo</a></div>`
+            : u.status.veljaven ? "" : `<div class="status-banner"><span><b>${statusText(u)}.</b> Brez veljavnega statusa ne moreš naročiti napotnice.</span><a class="btn btn-primary btn-sm" href="podaljsaj-status.html">Podaljšaj status</a></div>`}
           ${apps.some(a => a.status === "Sprejeta") && !refs.length ? `<div class="status-banner ok"><span><b>Delodajalec te je izbral!</b> Naroči napotnico, preden začneš z delom.</span><a class="btn btn-primary btn-sm" href="napotnica.html?job=${apps.find(a => a.status === "Sprejeta").jobId}">Naroči napotnico</a></div>` : ""}
           <div id="pregled"><div class="kpis">
-            ${kpi("Status", u.status.veljaven ? "Veljaven" : "Potekel", (u.status.veljaven ? "do " : "") + u.status.do, u.status.veljaven ? "var(--ok)" : "var(--warn)")}
+            ${kpi("Status", u.status.veljaven ? "Veljaven" : caka ? "V preverjanju" : "Potekel", u.status.veljaven ? "do " + u.status.do : caka ? "potrdilo za " + esc(pv.leto) : u.status.do, u.status.veljaven ? "var(--ok)" : "var(--warn)")}
             ${kpi("Prijave na dela", apps.length, `${apps.filter(a => a.status === "Sprejeta").length} sprejetih`)}
             ${kpi("Napotnice", refs.length, "naročene")}
-            ${kpi("Neto zaslužek 2026", eur(letos), z.length ? "jun–nov" : "še ni izplačil")}
+            ${kpi("Neto zaslužek " + leto, eur(letos), z.length ? `${z[0][0].toLowerCase()}–${z[z.length - 1][0].toLowerCase()}` : "še ni izplačil")}
           </div></div>
           <div class="card stack" id="prijave">
             <div class="row between"><h2 style="font-size:1.3rem">Moje prijave na dela</h2><a class="btn btn-outline btn-sm" href="prosta-dela.html">Poišči delo</a></div>
@@ -819,10 +902,19 @@
           </div>
           <div class="card stack" id="napotnice">
             <div class="row between"><h2 style="font-size:1.3rem">Moje napotnice</h2><a class="btn btn-primary btn-sm" href="napotnica.html">Nova napotnica</a></div>
-            <div class="table-wrap"><table class="tbl"><thead><tr><th>Številka</th><th>Delodajalec</th><th>Datum</th><th>Stanje</th></tr></thead><tbody>
-              ${refs.length ? refs.map(n => `<tr><td>${esc(n.st)}</td><td>${esc(n.podjetje)}</td><td>${esc(n.datum)}</td><td><span class="tag ${n.status === "Potrjena" ? "tag-ok" : "tag-warn"}">${esc(n.status)}</span></td></tr>`).join("")
-                : `<tr><td colspan="4" class="muted">Še nimaš naročenih napotnic.</td></tr>`}
+            <div class="table-wrap"><table class="tbl"><thead><tr><th>Številka</th><th>Delodajalec</th><th>Datum</th><th>Stanje</th><th class="num">Ure</th><th class="num">Neto</th></tr></thead><tbody>
+              ${refs.length ? refs.map(n => `<tr><td>${esc(n.st)}</td><td>${esc(n.podjetje)}</td><td>${esc(n.datum)}</td><td><span class="tag ${n.status === "Potrjena" ? "tag-ok" : "tag-warn"}">${esc(n.status)}</span></td>
+                <td class="num">${n.skupajUr ? String(n.skupajUr).replace(".", ",") + " h" : "–"}</td><td class="num">${n.skupajUr ? eur(n.zasluzek.neto) : "–"}</td></tr>`).join("")
+                : `<tr><td colspan="6" class="muted">Še nimaš naročenih napotnic.</td></tr>`}
             </tbody></table></div>
+            ${refs.filter(n => n.ure && n.ure.length).map(n => `<details class="accordion"><summary>Vpisane ure – ${esc(n.st)} (${esc(n.podjetje)})</summary><div class="acc-body stack-sm">
+              <ul class="ure-list">${n.ure.map(x => `<li><span>${esc(slDatum(x.datum))}</span><b>${String(x.ure).replace(".", ",")} h</b></li>`).join("")}</ul>
+              <p class="small muted">${String(n.skupajUr).replace(".", ",")} h × ${eur(n.urna)} = <b>${eur(n.zasluzek.bruto)}</b> bruto, prispevki ${eur(n.zasluzek.prispevki)}, neto <b>${eur(n.zasluzek.neto)}</b>.</p></div></details>`).join("")}
+          </div>
+          <div class="card stack" id="priljubljena">
+            <div class="row between"><h2 style="font-size:1.3rem">Priljubljena dela</h2><span class="small muted">${favJobs.length} shranjenih</span></div>
+            ${favJobs.length ? `<div class="job-list cols">${favJobs.map(jobCard).join("")}</div>`
+              : `<p class="muted">Dela shraniš s srčkom na kartici dela. <a href="prosta-dela.html">Poglej prosta dela</a>.</p>`}
           </div>
           <div class="card stack" id="zasluzek">
             <div class="row between"><h2 style="font-size:1.3rem">Neto zaslužek po mesecih</h2><span class="small muted">v evrih</span></div>
@@ -848,8 +940,20 @@
     const apps = state.applications.filter(a => ids.includes(a.jobId));
     const refs = state.referrals.filter(r => ids.includes(r.jobId));
     const nove = apps.filter(a => a.status === "Oddana").length;
+    const fmtH = h => String(h).replace(".", ",") + " h";
+    const urePanel = n => `<div class="ure-panel">
+        <form class="ure-form" data-ure-form="${n.id}" novalidate>
+          <div class="field"><label for="ureD${n.id}">Datum</label><input type="date" id="ureD${n.id}" max="${isoDanes()}" value="${isoDanes()}" required></div>
+          <div class="field"><label for="ureH${n.id}">Opravljene ure</label><input type="number" id="ureH${n.id}" min="0.5" max="16" step="0.5" value="8" required></div>
+          <button class="btn btn-primary btn-sm" type="submit">Vpiši ure</button>
+        </form>
+        ${n.ure.length ? `<ul class="ure-list">${n.ure.map(x => `<li><span>${esc(slDatum(x.datum))} · <b>${fmtH(x.ure)}</b></span><button class="link-btn small" type="button" data-ure-del="${n.id}:${x.id}">Izbriši</button></li>`).join("")}</ul>
+          <p class="small">Skupaj ${fmtH(n.skupajUr)} × ${eur(n.urna)} = <b>${eur(n.zasluzek.bruto)}</b> bruto. Študent prejme <b>${eur(n.zasluzek.neto)}</b> neto, vaš strošek z dajatvami je <b>${eur(Izracun.strosekPodjetja(n.zasluzek.bruto, SS.STOPNJE).skupaj)}</b>.</p>`
+          : `<p class="small muted">Ure vpišete po dnevih. Če isti dan vpišete znova, se vpis popravi.</p>`}
+      </div>`;
     root.innerHTML = `<div class="dash">${nav([["pregled", "Pregled"], ["prijave", "Prijave kandidatov"], ["oglasi", "Moji oglasi"], ["napotnice", "Napotnice"], ["podatki", "Podatki podjetja"]])}
       <div class="stack">
+        ${u.odobren === false ? `<div class="status-banner"><span><b>Račun čaka na odobritev skrbnika.</b> Oglase boste lahko oddali, ko vas odobrimo (običajno isti delovni dan). O odobritvi vas obvestimo po e-pošti.</span></div>` : ""}
         <div id="pregled"><div class="kpis">
           ${kpi("Aktivni oglasi", jobs.filter(j => j.aktiven !== false).length, "objavljeni")}
           ${kpi("Nove prijave", nove, "čakajo na odgovor")}
@@ -877,14 +981,33 @@
         <div class="card stack" id="napotnice">
           <h2 style="font-size:1.3rem">Napotnice za vaše oglase</h2>
           <div class="table-wrap"><table class="tbl"><thead><tr><th>Številka</th><th>Študent</th><th>Delo</th><th>Stanje</th></tr></thead><tbody>
-            ${refs.length ? refs.map(n => `<tr><td>${esc(n.st)}</td><td>${esc(n.ime || "")}</td><td>${esc((jobById(n.jobId) || {}).naziv || "")}</td><td>${n.status === "V obdelavi" ? `<button class="btn btn-primary btn-sm" data-confirm-ref="${n.id}">Potrdi</button>` : `<span class="tag tag-ok">${esc(n.status)}</span>`}</td></tr>`).join("")
+            ${refs.length ? refs.map(n => `<tr><td>${esc(n.st)}</td><td>${esc(n.ime || "")}</td><td>${esc((jobById(n.jobId) || {}).naziv || "")}</td><td>${n.status === "V obdelavi" ? `<button class="btn btn-primary btn-sm" data-confirm-ref="${n.id}">Potrdi</button>`
+              : `<span class="row" style="gap:10px;flex-wrap:wrap"><span class="tag tag-ok">${esc(n.status)}</span><button class="link-btn small" type="button" data-ure-toggle="${n.id}" aria-expanded="${openUre === n.id}">${n.skupajUr ? "Ure: " + fmtH(n.skupajUr) : "Vpiši ure"}</button></span>`}</td></tr>
+              ${n.status === "Potrjena" && openUre === n.id ? `<tr><td colspan="4">${urePanel(n)}</td></tr>` : ""}`).join("")
               : `<tr><td colspan="4" class="muted">Ko izbrani študent naroči napotnico, jo boste videli tukaj.</td></tr>`}
           </tbody></table></div>
         </div>
         ${profileCard()}
       </div></div>`;
+    // FZ-17: vpis ur (obrazec v razširjeni vrstici napotnice)
+    const profilSubmit = root.onsubmit;
+    root.onsubmit = async e => {
+      const f = e.target.closest("[data-ure-form]"); if (!f) return profilSubmit(e);
+      e.preventDefault(); if (!validate(f)) return;
+      const id = Number(f.dataset.ureForm), n = state.referrals.find(x => x.id === id);
+      const nn = await busy($("button[type=submit]", f), () => API.vpisiUre(id, $(`#ureD${id}`).value, Number($(`#ureH${id}`).value)));
+      if (!nn) return;
+      Object.assign(n, nn); toast("Ure so vpisane. Študent jih vidi v svojem računu."); PAGES.account();
+    };
     root.onclick = async e => {
       if (await deleteClick(e)) return;
+      const ut = e.target.closest("[data-ure-toggle]"), ud = e.target.closest("[data-ure-del]");
+      if (ut) { const id = Number(ut.dataset.ureToggle); openUre = openUre === id ? null : id; PAGES.account(); if (openUre) $(`#ureH${id}`).focus(); return; }
+      if (ud) {
+        const [nid, uid] = ud.dataset.ureDel.split(":").map(Number), n = state.referrals.find(x => x.id === nid);
+        const nn = await busy(ud, () => API.izbrisiUre(nid, uid)); if (!nn) return;
+        Object.assign(n, nn); toast("Vpis je izbrisan."); PAGES.account(); return;
+      }
       const d = e.target.closest("[data-decide]"), t = e.target.closest("[data-toggle-job]"), r = e.target.closest("[data-confirm-ref]");
       if (d && d.dataset.decide === "Zavrnjena" && !d.dataset.armed) {
         // Zavrnitev zahteva drugi klik, da je kandidat ne zavrne po nesreči (ugotovitev U5)
@@ -909,6 +1032,78 @@
     };
   };
 
+  /* FZ-16: pregled za skrbnika. Dostop preverja strežnik (403 za druge vloge). */
+  PAGES.admin = async () => {
+    const root = $("#admRoot"), u = me();
+    $("#logout").onclick = logout;
+    if (!u || u.tip !== "skrbnik") {
+      root.innerHTML = `<div class="card form-card stack"><h2>Dostop imajo samo skrbniki</h2><p class="muted">Prijavite se z računom skrbnika.</p><div class="form-actions"><a class="btn btn-primary" href="prijava.html?next=skrbnik.html">Prijava</a></div></div>`;
+      $("#logout").hidden = !u; return;
+    }
+    const p = await busy(null, () => API.skrbnik.pregled()); if (!p) return;
+    const kpi = (label, val) => `<div class="kpi"><span class="small muted">${label}</span><b>${val}</b></div>`;
+    const kats = ["Pomembno", "Za študente", "Za podjetja", "Nagradna igra", "Obvestilo"];
+    root.innerHTML = `<div class="stack">
+      <div class="kpis">${kpi("Uporabniki", p.stevilke.uporabniki)}${kpi("Oglasi", p.stevilke.dela)}${kpi("Prijave", p.stevilke.prijave)}${kpi("Napotnice", p.stevilke.napotnice)}</div>
+      <div class="card stack" id="potrdila">
+        <div class="row between"><h2 style="font-size:1.3rem">Potrdila o vpisu</h2><span class="tag ${p.statusi.length ? "tag-warn" : "tag-ok"}">${p.statusi.length} čaka</span></div>
+        ${p.statusi.length ? p.statusi.map(s => `<div class="adm-row">
+            <span class="stack-sm" style="gap:2px;flex:1 1 260px"><b>${esc(s.student)}</b><span class="small muted">${esc(s.email)} · ${esc(s.clanska)} · oddano ${esc(s.datum)}</span>
+              <span class="small">Šolsko leto <b>${esc(s.leto)}</b> · ${esc(s.sola || "šola ni vpisana")}</span>
+              ${s.imaDatoteko ? `<a class="small" href="/api/skrbnik/statusi/${s.id}/potrdilo" target="_blank" rel="noopener">Odpri potrdilo (${esc(s.datoteka || "datoteka")})</a>` : `<span class="small muted">Potrdilo ni priloženo.</span>`}</span>
+            <span class="acts"><button class="btn btn-primary btn-sm" type="button" data-st-ok="${s.id}">Potrdi status</button>
+              <input class="razlog" type="text" id="razlog${s.id}" aria-label="Razlog zavrnitve" placeholder="Razlog zavrnitve, npr. potrdilo je za lansko leto">
+              <button class="btn btn-outline btn-sm" type="button" data-st-no="${s.id}">Zavrni</button></span>
+          </div>`).join("") : `<p class="muted">Ni potrdil, ki bi čakala na pregled.</p>`}
+      </div>
+      <div class="card stack" id="podjetja">
+        <div class="row between"><h2 style="font-size:1.3rem">Nova podjetja</h2><span class="tag ${p.podjetja.length ? "tag-warn" : "tag-ok"}">${p.podjetja.length} čaka</span></div>
+        ${p.podjetja.length ? p.podjetja.map(c => `<div class="adm-row">
+            <span class="stack-sm" style="gap:2px;flex:1 1 260px"><b>${esc(c.naziv)}</b><span class="small muted">Davčna ${esc(c.davcna || "–")} · ${esc(c.dejavnost || "dejavnost ni vpisana")} · vpis ${esc(c.datum)}</span>
+              <span class="small">${esc(c.oseba)} · ${esc(c.email)} · ${esc(c.tel || "")} · ${esc(c.naslov)}</span></span>
+            <span class="acts"><button class="btn btn-primary btn-sm" type="button" data-co-ok="${c.id}">Odobri</button><button class="btn btn-outline btn-sm" type="button" data-co-no="${c.id}">Zavrni in izbriši</button></span>
+          </div>`).join("") : `<p class="muted">Ni podjetij, ki bi čakala na odobritev.</p>`}
+      </div>
+      <div class="card stack" id="novice">
+        <h2 style="font-size:1.3rem">Novice</h2>
+        <form class="stack" id="newsForm" novalidate>
+          <div class="form-grid two">
+            <div class="field"><label for="nvNaslov">Naslov</label><input type="text" id="nvNaslov" maxlength="200" required></div>
+            <div class="field"><label for="nvKat">Kategorija</label><select id="nvKat">${kats.map(k => `<option>${k}</option>`).join("")}</select></div>
+            <div class="field span-2"><label for="nvBesedilo">Besedilo</label><textarea id="nvBesedilo" maxlength="1000" required></textarea></div>
+          </div>
+          <div class="form-actions" style="margin-top:0"><button class="btn btn-primary" type="submit">Objavi novico</button></div>
+        </form>
+        ${p.novice.map(n => `<div class="adm-row"><span class="stack-sm" style="gap:2px;flex:1 1 260px"><b>${esc(n.naslov)}</b><span class="small muted">${esc(n.datum)} · ${esc(n.kat)}</span></span>
+          <span class="acts"><button class="link-btn small" type="button" data-nv-del="${n.id}">Izbriši</button></span></div>`).join("")}
+      </div>
+    </div>`;
+    root.onclick = async e => {
+      const b = e.target.closest("button"); if (!b || b.type === "submit") return;
+      let ok = null, msg = "Shranjeno. Uporabnik je obveščen po e-pošti.";
+      if (b.dataset.nvDel) msg = "Novica je izbrisana.";
+      if (b.dataset.stOk) ok = await busy(b, () => API.skrbnik.odlociStatus(b.dataset.stOk, "potrdi"));
+      else if (b.dataset.stNo) {
+        const r = $(`#razlog${b.dataset.stNo}`);
+        if (!r.value.trim()) { toast("Vpiši razlog zavrnitve, da ga študent razume."); r.focus(); return; }
+        ok = await busy(b, () => API.skrbnik.odlociStatus(b.dataset.stNo, "zavrni", r.value.trim()));
+      }
+      else if (b.dataset.coOk) ok = await busy(b, () => API.skrbnik.odobriPodjetje(b.dataset.coOk, true));
+      else if (b.dataset.coNo) {
+        if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Res zavrni?"; b.classList.add("btn-red"); return; }
+        ok = await busy(b, () => API.skrbnik.odobriPodjetje(b.dataset.coNo, false));
+      }
+      else if (b.dataset.nvDel) ok = await busy(b, () => API.skrbnik.izbrisiNovico(b.dataset.nvDel).then(() => true));
+      else return;
+      if (ok) { toast(msg); PAGES.admin(); }
+    };
+    root.onsubmit = async e => {
+      e.preventDefault(); if (!validate(e.target)) return;
+      const n = await busy($("button[type=submit]", e.target), () => API.skrbnik.objaviNovico({ naslov: $("#nvNaslov").value.trim(), kat: $("#nvKat").value, povzetek: $("#nvBesedilo").value.trim() }));
+      if (n) { toast("Novica je objavljena na strani Novice in na začetni strani."); PAGES.admin(); }
+    };
+  };
+
   PAGES.jobPost = () => {
     const u = me();
     if (!u || u.tip !== "podjetje") {
@@ -916,6 +1111,8 @@
         u ? "Prijavljeni ste kot študent. Za oddajo oglasa se odjavite in prijavite z računom podjetja." : "Za oddajo oglasa potrebujete račun poslovnega partnerja. Vpis traja 2 minuti.", "podjetje");
       return;
     }
+    if (u.odobren === false)
+      $("#postForm").insertAdjacentHTML("afterbegin", `<div class="notice warn" style="margin-bottom:16px"><b>Vaš račun čaka na odobritev skrbnika.</b> Oglas lahko pripravite, objavite pa ga boste lahko po odobritvi.</div>`);
     $("#ogPodjetje").value = u.naziv; $("#ogDavcna").value = u.davcna || ""; $("#ogOseba").value = u.oseba || ""; $("#ogEmail").value = u.email;
     const katSel = $("#ogKat"); katSel.innerHTML = `<option value="">Izberi …</option>` + SS.KATEGORIJE.map(k => `<option>${k}</option>`).join("");
     const regSel = $("#ogRegija"); regSel.innerHTML = SS.REGIJE.map(k => `<option>${k}</option>`).join("");

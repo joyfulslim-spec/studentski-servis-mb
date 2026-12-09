@@ -566,3 +566,24 @@ input, select, textarea { transition: border-color .2s, box-shadow .2s; }
   .drawer { transition: none; }
   .success .tick path { stroke-dashoffset: 0; }
 }
+
+/* ---------- Različica 2: priljubljena dela (FZ-15), vpis ur (FZ-17), skrbnik (FZ-16), jezik (FZ-19) ---------- */
+.job-item { position: relative; display: grid; transition: transform .25s var(--ease); }
+.job-item .tags { padding-right: 48px; }
+.fav-btn { position: absolute; right: 14px; bottom: 14px; z-index: 2; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); background: var(--white); color: var(--muted); cursor: pointer; transition: transform .25s var(--ease), color .15s, border-color .15s; }
+.fav-btn svg, .fav-big svg { width: 20px; height: 20px; }
+.fav-btn:hover { color: var(--red); border-color: var(--red); }
+.job-item:hover .fav-btn { transform: translateY(-4px); }
+.fav-btn.on, .fav-big.on { color: var(--red); border-color: var(--red); }
+.fav-btn.on svg, .fav-big.on svg { fill: currentColor; }
+.fav-big { display: inline-flex; gap: 8px; align-items: center; justify-content: center; }
+.ure-panel { display: grid; gap: 12px; padding: 14px; border-radius: 10px; background: var(--navy-50); }
+.ure-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.ure-form .field { margin: 0; min-width: 140px; }
+.ure-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ure-list li { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.adm-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 14px 0; border-top: 1px solid var(--line); }
+.adm-row:first-of-type { border-top: 0; }
+.adm-row .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.adm-row .razlog { min-width: 220px; }
+.lang-btn { min-width: 44px; font-weight: 800; letter-spacing: .04em; }
