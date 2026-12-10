@@ -257,6 +257,45 @@ describe("pravice po GDPR (FZ-20)", () => {
   });
 });
 
+describe("e-poštna obvestila (FZ-18)", () => {
+  const { poslano } = require("../../server/posta.js");
+  const NINA = { email: "nina.potrdilo@studentka.si", geslo: "Geslo1234" };
+  const nina = request.agent(app);
+  const za = (to, zadeva) => poslano.filter(m => m.to === to && m.subject.startsWith(zadeva));
+  let prijavaId;
+
+  it("včlanitev pošlje dobrodošlico s člansko številko", async () => {
+    await nina.post("/api/auth/register").send({ ...NINA, vloga: "student", ime: "Nina", priimek: "Potrdilo" }).expect(201);
+    const [m] = za(NINA.email, "Včlanitev je uspešna");
+    expect(m.preskoceno).toBe(false);
+    expect(m.text).toMatch(/SS-\d{3} \d{3}/);
+    expect(m.html).toContain("To ni uradno sporočilo");
+  });
+  it("prijava na delo: potrdilo študentu in obvestilo podjetju; vzorčni naslov se preskoči", async () => {
+    const r = await nina.post("/api/prijava").send({ delo_id: 2611, soglasje: true }).expect(201);
+    prijavaId = r.body.id;
+    expect(za(NINA.email, "Prijava na delo je oddana")).toHaveLength(1);
+    const p = za(PODJETJE.email, "Nova prijava na oglas").at(-1);
+    expect(p.text).toContain("Nina Potrdilo");
+    expect(p.preskoceno).toBe(true);           // kavarna@lent-primer.si je vzorčni račun
+  });
+  it("odločitev podjetja dobi študent z gumbom za napotnico", async () => {
+    await podjetje.patch(`/api/prijava/${prijavaId}`).send({ status: "Sprejeta" }).expect(200);
+    const [m] = za(NINA.email, "Prijava na delo je sprejeta");
+    expect(m.text).toContain("napotnica.html?job=2611");
+  });
+  it("izklop obvestil v Mojem računu ustavi obvestila, ponastavitev gesla pa še vedno pride", async () => {
+    const r = await nina.patch("/api/me").send({ obvestila: false }).expect(200);
+    expect(r.body.obvestila).toBe(false);
+    const prej = za(NINA.email, "").length;
+    await nina.post("/api/status").field("solsko_leto", "2026/27").attach("potrdilo", PDF, { filename: "p.pdf", contentType: "application/pdf" }).expect(201);
+    expect(za(NINA.email, "").length).toBe(prej);
+    expect(za(SKRBNIK.email, "Novo potrdilo o vpisu")).not.toHaveLength(0);
+    await request(app).post("/api/auth/pozabljeno").send({ email: NINA.email }).expect(200);
+    expect(za(NINA.email, "Ponastavitev gesla")[0].text).toMatch(/pozabljeno-geslo\.html\?zeton=[0-9a-f]+/);
+  });
+});
+
 describe("varnost (NFZ-04)", () => {
   it("obrazec, ki ni JSON, je zavrnjen (CSRF)", async () => {
     await request(app).post("/api/auth/login").type("form").send("email=a&geslo=b").expect(415);

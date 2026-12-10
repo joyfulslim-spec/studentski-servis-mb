@@ -4,9 +4,9 @@ const crypto = require("node:crypto");
 const db = require("../db");
 const { zahteva } = require("../auth");
 const { sifriraj, emsoOk } = require("../sifra");
-const { vUporabnika, lastnik, iso } = require("../oblika");
+const { vUporabnika, lastnik, iso, podjetjeOglasa } = require("../oblika");
 const { polneNapotnice } = require("../ure");
-const { poslji } = require("../posta");
+const { obvesti } = require("../posta");
 
 const str = (v, max = 200) => String(v ?? "").trim().slice(0, max);
 
@@ -33,8 +33,15 @@ router.post("/", zahteva("student"), async (req, res) => {
   if (!u.emso_sifriran) await db("uporabniki").where("id", u.id).update({ emso_sifriran: sifriraj(emso) });
 
   const st = `EN-${new Date().getFullYear()}-${crypto.randomInt(10000, 99999)}`;
+  const ime = str(b.ime) || `${u.ime} ${u.priimek || ""}`.trim();
   const [{ id }] = await db("napotnice").insert({ st, student_id: u.id, delo_id: delo ? delo.id : null, podjetje,
-    ime: str(b.ime) || `${u.ime} ${u.priimek || ""}`.trim(), zacetek: str(b.zacetek, 20), prevzem: str(b.prevzem, 40) }).returning("id");
+    ime, zacetek: str(b.zacetek, 20), prevzem: str(b.prevzem, 40) }).returning("id");
+  // FZ-18: potrdilo študentu in obvestilo podjetju
+  obvesti(u, `Napotnica ${st} je naročena`, `Prejeli smo naročilo e-napotnice ${st} za delodajalca ${podjetje}. Ko jo delodajalec potrdi, te obvestimo po e-pošti.`,
+    { gumb: "Moj račun", pot: "moj-racun.html" });
+  if (delo) obvesti(await podjetjeOglasa(db, delo), `Napotnica ${st} čaka na potrditev`,
+    `${ime} je naročil/a e-napotnico ${st} za delo »${delo.naziv}«. Potrdite jo v Mojem računu, nato lahko vpisujete opravljene ure.`,
+    { gumb: "Potrdi napotnico", pot: "moj-racun.html" });
   res.status(201).json(await ena(id));
 });
 
@@ -53,7 +60,7 @@ router.patch("/:id/potrdi", zahteva("podjetje"), async (req, res) => {
   if (!n) return res.status(404).json({ napaka: "Napotnica ne obstaja." });
   await db("napotnice").where("id", n.id).update({ status: "Potrjena", updated_at: db.fn.now() });
   const s = await db("uporabniki").where("id", n.student_id).first();
-  if (s) await poslji(s.email, "Napotnica je potrjena", `Delodajalec ${n.podjetje} je potrdil napotnico ${n.st}. Z delom lahko začneš.`);
+  obvesti(s, "Napotnica je potrjena", `Delodajalec ${n.podjetje} je potrdil napotnico ${n.st}. Z delom lahko začneš.`, { gumb: "Moj račun", pot: "moj-racun.html" });
   res.json(await ena(n.id));
 });
 

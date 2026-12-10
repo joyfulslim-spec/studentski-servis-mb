@@ -4,7 +4,7 @@ const crypto = require("node:crypto");
 const bcrypt = require("bcryptjs");
 const db = require("../db");
 const { prijavi, odjavi } = require("../auth");
-const { poslji } = require("../posta");
+const { poslji, obvesti, slDatum } = require("../posta");
 const { vUporabnika } = require("../oblika");
 const { zasciten } = require("../demo");
 
@@ -39,8 +39,15 @@ router.post("/register", async (req, res) => {
     odobren: b.vloga === "podjetje" ? 0 : 1,      // FZ-16: podjetje odobri skrbnik
   }).returning("id");
   const u = await db("uporabniki").where("id", id).first();
-  if (u.vloga === "podjetje" && process.env.ADMIN_EMAIL)
-    await poslji(process.env.ADMIN_EMAIL, "Novo podjetje čaka na odobritev", `${u.naziv} (${u.email}) se je vpisalo. Odobri ga na strani Skrbnik.`);
+  if (u.vloga === "podjetje") {
+    if (process.env.ADMIN_EMAIL) poslji(process.env.ADMIN_EMAIL, "Novo podjetje čaka na odobritev",
+      `${u.naziv} (${u.email}) se je vpisalo. Odobri ga na strani Skrbnik.`, { gumb: "Odpri stran Skrbnik", pot: "skrbnik.html" });
+    obvesti(u, "Vpis podjetja smo prejeli", `Pozdravljeni,\nprejeli smo vpis podjetja ${u.naziv}. Skrbnik ga pregleda običajno isti delovni dan, o odločitvi vas obvestimo po e-pošti.\nPo odobritvi lahko oddajate oglase za delo.`,
+      { gumb: "Moj račun", pot: "moj-racun.html" });
+  } else {
+    obvesti(u, "Včlanitev je uspešna", `Pozdravljen/a ${u.ime},\nvčlanitev je uspešna. Tvoja članska številka je ${profil.clanska}, status velja do ${slDatum(u.status_velja_do)}.\nZdaj lahko poiščeš delo in se nanj prijaviš.`,
+      { gumb: "Poišči delo", pot: "prosta-dela.html" });
+  }
   prijavi(res, u);
   res.status(201).json(vUporabnika(u));
 });
@@ -64,7 +71,8 @@ router.post("/pozabljeno", async (req, res) => {
     const zeton = crypto.randomBytes(32).toString("hex");
     await db("uporabniki").where("id", u.id).update({ ponastavitev_hash: sha(zeton), ponastavitev_do: Date.now() + 30 * 60e3 });
     const povezava = `${process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL || ""}/pozabljeno-geslo.html?zeton=${zeton}`;
-    await poslji(u.email, "Ponastavitev gesla", `Novo geslo nastavite na: ${povezava}\nPovezava velja 30 minut.`);
+    poslji(u.email, "Ponastavitev gesla", "Za tvoj račun je bila zahtevana ponastavitev gesla. Povezava velja 30 minut.\nČe tega nisi zahteval/a, sporočilo prezri – geslo ostane nespremenjeno.",
+      { gumb: "Nastavi novo geslo", pot: `pozabljeno-geslo.html?zeton=${zeton}` });
     // Samo za predstavitev brez e-pošte (izrecno vklopljeno z DEMO_RESET_LINK=1): povezavo vrne kar v odgovoru.
     // Nikoli za skrbnika in ne za zaščitene testne račune, sicer bi lahko kdor koli prevzel račun.
     if (process.env.DEMO_RESET_LINK === "1" && u.vloga !== "skrbnik" && !zasciten(u)) odgovor.demoPovezava = povezava;

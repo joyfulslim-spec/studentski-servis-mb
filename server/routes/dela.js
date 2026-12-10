@@ -3,6 +3,7 @@ const router = require("express").Router();
 const db = require("../db");
 const { zahteva } = require("../auth");
 const { vDelo, lastnik, sl } = require("../oblika");
+const { obvesti } = require("../posta");
 
 router.get("/", async (req, res) => {
   const { kategorija, regija, min_postavka, q } = req.query;
@@ -42,6 +43,8 @@ router.post("/", zahteva("podjetje"), async (req, res) => {
     return res.status(403).json({ napaka: "Vaš račun čaka na odobritev skrbnika. Oglase boste lahko oddali po odobritvi (običajno isti delovni dan)." });
   const [{ id }] = await db("dela").insert({ ...o, podjetje_id: u.id, podjetje: u.naziv, trajanje: "Po dogovoru", od: "takoj",
     objavljeno: sl(new Date()), naloge: "[]" }).returning("id");
+  obvesti(u, "Oglas je objavljen", `Oglas »${o.naziv}« je objavljen med prostimi deli. O vsaki novi prijavi kandidata vas obvestimo po e-pošti.`,
+    { gumb: "Odpri oglas", pot: `delo.html?id=${id}` });
   res.status(201).json(vDelo(await db("dela").where("id", id).first()));
 });
 

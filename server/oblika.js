@@ -53,5 +53,10 @@ exports.vUporabnika = (u, zahteva) => {
 exports.vNovico = r => ({ id: r.id, naslov: r.naslov, kat: r.kat, povzetek: r.povzetek, datum: r.datum });
 
 // Ali je oglas last tega podjetja? Vzorčni oglasi (brez podjetje_id) pripadajo podjetju z enakim nazivom.
+// račun podjetja, ki mu pripada oglas (vzorčni oglasi pripadajo podjetju z enakim nazivom)
+exports.podjetjeOglasa = (db, delo) => delo.podjetje_id
+  ? db("uporabniki").where("id", delo.podjetje_id).first()
+  : db("uporabniki").where({ vloga: "podjetje", naziv: delo.podjetje }).first();
+
 exports.lastnik = (delo, u) => !!delo && !!u && u.vloga === "podjetje" &&
   (delo.podjetje_id === u.id || (delo.podjetje_id == null && delo.podjetje === u.naziv));

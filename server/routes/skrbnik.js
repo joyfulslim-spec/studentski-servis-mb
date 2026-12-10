@@ -3,7 +3,7 @@
 const router = require("express").Router();
 const db = require("../db");
 const { zahteva } = require("../auth");
-const { poslji } = require("../posta");
+const { poslji, obvesti } = require("../posta");
 const { vNovico, sl } = require("../oblika");
 
 router.use(zahteva("skrbnik"));
@@ -47,9 +47,9 @@ router.patch("/statusi/:id", async (req, res) => {
     const profil = JSON.parse(u.profil || "{}"); if (s.sola) profil.sola = s.sola;
     await db("uporabniki").where("id", u.id).update({ status_velja_do: `${Number(s.solsko_leto.slice(0, 4)) + 1}-09-30`,
       profil: JSON.stringify(profil), updated_at: db.fn.now() });
-    await poslji(u.email, "Status je podaljšan", `Tvoj status za šolsko leto ${s.solsko_leto} je potrjen. Zdaj lahko naročiš napotnico.`);
+    obvesti(u, "Status je podaljšan", `Tvoj status za šolsko leto ${s.solsko_leto} je potrjen. Zdaj lahko naročiš napotnico.`, { gumb: "Naroči napotnico", pot: "napotnica.html" });
   } else {
-    await poslji(u.email, "Potrdilo o vpisu ni ustrezno", `Podaljšanja statusa nismo mogli potrditi: ${razlog}\nNaloži novo potrdilo v Mojem računu.`);
+    obvesti(u, "Potrdilo o vpisu ni ustrezno", `Podaljšanja statusa nismo mogli potrditi: ${razlog}\nNaloži novo potrdilo o vpisu.`, { gumb: "Naloži novo potrdilo", pot: "podaljsaj-status.html" });
   }
   res.json({ ok: true });
 });
@@ -59,10 +59,10 @@ router.patch("/podjetja/:id", async (req, res) => {
   if (!p) return res.status(404).json({ napaka: "Podjetje ne obstaja." });
   if (req.body && req.body.odobren === false) {
     await db("uporabniki").where("id", p.id).del();
-    await poslji(p.email, "Vpis podjetja ni odobren", "Vašega vpisa ne moremo odobriti. Za pojasnila nas pokličite na 02 229 90 20.");
+    poslji(p.email, "Vpis podjetja ni odobren", "Vašega vpisa ne moremo odobriti. Za pojasnila nas pokličite na 02 229 90 20.");
   } else {
     await db("uporabniki").where("id", p.id).update({ odobren: 1, updated_at: db.fn.now() });
-    await poslji(p.email, "Vpis podjetja je odobren", "Vaš račun je odobren. Zdaj lahko oddajate oglase za delo.");
+    obvesti(p, "Vpis podjetja je odobren", "Vaš račun je odobren. Zdaj lahko oddajate oglase za delo.", { gumb: "Oddaj oglas", pot: "oddaja-oglasa.html" });
   }
   res.json({ ok: true });
 });

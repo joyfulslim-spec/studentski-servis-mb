@@ -55,6 +55,7 @@ router.patch("/me", zahteva(), async (req, res) => {
   for (const k of ["ime", "priimek", "tel"]) if (b[k] !== undefined) sprememba[k] = String(b[k]).trim().slice(0, 100);
   const profil = JSON.parse(u.profil || "{}");
   for (const k of ["sola", "oseba", "naslov"]) if (b[k] !== undefined) profil[k] = String(b[k]).trim().slice(0, 200);
+  if (typeof b.obvestila === "boolean") profil.obvestila = b.obvestila;   // FZ-18: izklop obvestil po e-pošti
   sprememba.profil = JSON.stringify(profil);
   await db("uporabniki").where("id", u.id).update(sprememba);
   res.json(vUporabnika(await db("uporabniki").where("id", u.id).first()));

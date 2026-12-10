@@ -28,6 +28,10 @@ services:
         sync: false
       - key: ADMIN_GESLO
         sync: false
+      - key: BREVO_API_KEY           # e-pošta (FZ-18): ključ API iz brevo.com; brezplačni Render blokira SMTP
+        sync: false
+      - key: MAIL_FROM               # npr. "ŠS Maribor – študentski projekt <tvoj@naslov.si>"; naslov mora biti potrjen v Brevu
+        sync: false
 
 databases:
   - name: ssmb-baza

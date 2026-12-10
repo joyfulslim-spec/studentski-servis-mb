@@ -827,6 +827,7 @@
             ? fld("pfIme", "Ime", u.ime, "required autocomplete=\"given-name\"") + fld("pfPriimek", "Priimek", u.priimek, "required autocomplete=\"family-name\"") + fld("pfTel", "Telefon", u.tel, "required inputmode=\"tel\" data-pattern=\"^\\+?[0-9]{8,12}$\" data-msg=\"Vpiši telefonsko številko, npr. 041123456.\"") + fld("pfSola", "Šola ali fakulteta", u.sola, "required")
             : fld("pfOseba", "Kontaktna oseba", u.oseba, "required") + fld("pfTel", "Telefon", u.tel, "required inputmode=\"tel\" data-pattern=\"^\\+?[0-9]{8,12}$\" data-msg=\"Vpiši telefonsko številko, npr. 022345678.\"") + `<div class="span-2">${fld("pfNaslov", "Naslov sedeža", u.naslov, "required")}</div>`}
           <div class="field span-2"><span class="label">E-pošta</span><span>${esc(u.email)} <span class="small muted">(za spremembo nas kontaktirajte)</span></span></div>
+          <label class="check span-2"><input type="checkbox" id="pfObv" ${u.obvestila === false ? "" : "checked"}> Pošiljaj mi obvestila po e-pošti (prijave, napotnice, status)</label>
         </div>
         <details class="accordion"><summary>Spremeni geslo</summary><div class="acc-body form-grid two">
           <div class="field"><label for="pfOld">Trenutno geslo</label><input type="password" id="pfOld" autocomplete="current-password"></div>
@@ -847,6 +848,7 @@
         ? { ime: $("#pfIme").value.trim(), priimek: $("#pfPriimek").value.trim(), sola: $("#pfSola").value.trim() }
         : { oseba: $("#pfOseba").value.trim(), naslov: $("#pfNaslov").value.trim() };
       podatki.tel = $("#pfTel").value.replace(/\s/g, "");
+      podatki.obvestila = $("#pfObv").checked;
       if (nw) { podatki.staroGeslo = $("#pfOld").value; podatki.novoGeslo = nw; }
       const nu = await busy($("button[type=submit]", e.target), () => API.posodobiProfil(podatki));
       if (!nu) { if (nw) $("#pfOld").focus(); return; }

@@ -13,7 +13,7 @@ Različica 1.0.0 (oznaka `v1.0.0`, v zgodovini repozitorija) je bila statični p
 - **Skrbnik** (FZ-16): stran `skrbnik.html` (samo vloga skrbnik) – potrdi ali zavrne potrdilo o vpisu, odobri nova podjetja, objavlja novice. Status velja šele po potrditvi skrbnika.
 - **Vpis ur** (FZ-17): podjetje vpiše ure po dnevih na potrjeno napotnico, študent vidi ure, bruto in neto
 - **SL / EN** (FZ-19): gumb v glavi prevede menije, obrazce in sporočila; izbira se zapomni
-- E-poštna obvestila (FZ-18, delno): brez nastavljenega SMTP se izpišejo v dnevnik strežnika
+- **E-poštna obvestila** (FZ-18): potrdilo ob včlanitvi, prijavi na delo, naročilu napotnice in oddaji potrdila o vpisu; obvestilo ob odločitvi podjetja ali skrbnika; podjetje dobi e-pošto o novi prijavi in napotnici. Izklop v Mojem računu. Pošilja prek Brevo API (`BREVO_API_KEY`, `MAIL_FROM`) ali SMTP (`SMTP_URL`), sicer izpiše v dnevnik. Vzorčni računi pošte ne dobijo.
 - GDPR (FZ-20): izvoz podatkov in izbris računa
 
 ## Zagon na svojem računalniku
@@ -33,6 +33,8 @@ Testi: `npm test` (SQLite v pomnilniku), `npx vitest run --coverage` (s pokritos
 
 ## Objava (Render)
 `render.yaml` opiše spletno storitev in brezplačno bazo PostgreSQL. Na render.com: New → Blueprint → ta repozitorij, vpiši `ADMIN_EMAIL` in `ADMIN_GESLO`. `JWT_SECRET` in `EMSO_KEY` Render ustvari sam. `DEMO_ZASCITA=1` prepreči, da bi kdo testnima računoma izbrisal račun ali spremenil geslo.
+
+Za pravo e-pošto: na brevo.com ustvari brezplačen račun (300 sporočil na dan), pod Senders potrdi svoj e-naslov, pod SMTP & API ustvari ključ API. V Renderju (Environment) vpiši `BREVO_API_KEY` in `MAIL_FROM` (potrjen naslov) ter shrani.
 
 ## Struktura
 - `public/` – 22 strani, `css/`, `img/`, `js/app.js` (logika strani), `js/api.js` (klici strežnika), `js/i18n.js` (angleščina), `js/izracun.js` (izračuni, isti modul v testih), `js/data.js` (šifranti, stopnje)

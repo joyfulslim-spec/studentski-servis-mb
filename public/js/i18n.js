@@ -39,7 +39,7 @@ window.I18N = (() => {
 
     // ---------- skupno ----------
     "Nazaj": "Back", "Naprej": "Next", "Pregled": "Overview", "Nadaljuj": "Continue", "Izbriši": "Delete", "Uredi": "Edit",
-    "Potrdi": "Confirm", "Zavrni": "Reject", "Odobri": "Approve", "Shrani podatke": "Save details", "Shrani spremembe": "Save changes",
+    "Potrdi": "Confirm", "Zavrni": "Reject", "Odobri": "Approve", "Shrani podatke": "Save details", "Pošiljaj mi obvestila po e-pošti (prijave, napotnice, status)": "Send me email notifications (applications, referrals, status)", "Shrani spremembe": "Save changes",
     "Izberi …": "Choose …", "npr.": "e.g.", "Vse": "All", "Novo": "New", "Datum": "Date", "Stanje": "State", "Status": "Status",
     "Številka": "Number", "Delodajalec": "Employer", "Študent": "Student", "Podjetje": "Company", "Oglas": "Ad", "Oglasi": "Ads",
     "Ime": "First name", "Priimek": "Last name", "Ime in priimek": "Full name", "E-pošta": "Email", "Telefon": "Phone", "Geslo": "Password",
